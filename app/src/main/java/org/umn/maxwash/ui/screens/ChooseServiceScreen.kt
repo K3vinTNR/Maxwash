@@ -3,7 +3,6 @@ package org.umn.maxwash.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -38,6 +37,11 @@ fun ChooseServiceScreen(draft: CheckoutDraft, services: List<LaundryService>, fr
     val order = listOf("SVC-002", "SVC-003", "SVC-001", "SVC-004")
     val sortedServices = services.sortedBy { order.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
     Column(Modifier.fillMaxSize().testTag("choose_service_screen")) {
+        if (sortedServices.isEmpty()) {
+            EmptyState("Layanan belum tersedia", "Katalog akan diperbarui otomatis saat tersambung ke internet.",
+                Modifier.testTag("checkout_services_empty"))
+            return
+        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             CheckoutCard(color = WashSoftBlue) {
@@ -50,63 +54,48 @@ fun ChooseServiceScreen(draft: CheckoutDraft, services: List<LaundryService>, fr
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Kategori Layanan", style = MaterialTheme.typography.titleSmall)
-                Text("${if (draft.category == "Kiloan") services.size else 0} PILIHAN", style = MaterialTheme.typography.labelSmall, color = WashTeal)
+                Text("Layanan Kiloan", style = MaterialTheme.typography.titleSmall)
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Kiloan" to Icons.Outlined.HourglassBottom, "Satuan / Bedding" to Icons.Outlined.Bed,
-                    "Dry Cleaning" to Icons.Outlined.DryCleaning).forEach { (category, icon) ->
-                    FilterChip(draft.category == category, { onChange(draft.copy(category = category)) },
-                        label = { Text(category, fontSize = 11.sp) }, leadingIcon = { Icon(icon, null, Modifier.size(15.dp)) },
-                        shape = RoundedCornerShape(20.dp), modifier = Modifier.height(30.dp).testTag("category_$category"),
-                        colors = FilterChipDefaults.filterChipColors(containerColor = Color.White, selectedContainerColor = WashTeal,
-                            selectedLabelColor = Color.White, selectedLeadingIconColor = Color.White), border = null)
-                }
-            }
-            if (draft.category == "Kiloan") sortedServices.forEach { service ->
+            sortedServices.forEach { service ->
                 ServiceChoice(service, service.id == draft.serviceId) { onChange(draft.copy(serviceId = service.id)) }
-            } else CheckoutCard {
-                EmptyState("Layanan belum tersedia", "Pilih kategori Kiloan untuk melanjutkan.")
             }
-            if (draft.category == "Kiloan") {
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FoldedLaundryArt(Modifier.size(90.dp))
-                        Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("PERAWATAN LEMBUT", style = MaterialTheme.typography.labelMedium, color = WashTeal)
-                            Text("Pilih perawatan dan aroma yang sesuai dengan pakaian Anda.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
-                        }
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FoldedLaundryArt(Modifier.size(90.dp))
+                    Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("PERAWATAN LEMBUT", style = MaterialTheme.typography.labelMedium, color = WashTeal)
+                        Text("Pilih perawatan dan aroma yang sesuai dengan pakaian Anda.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Spa, null, Modifier.size(18.dp), tint = WashTeal)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Pilihan Aroma Parfum", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Text("Gratis", style = MaterialTheme.typography.labelMedium, color = WashGreen)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    fragrances.forEachIndexed { index, fragrance ->
-                        FragranceChoice(fragrance, draft.fragrance == fragrance, index, Modifier.weight(1f)) {
-                            onChange(draft.copy(fragrance = fragrance))
-                        }
-                    }
-                }
-                CheckoutCard(color = WashSoftBlue) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CheckoutIcon(Icons.Outlined.HealthAndSafety, color = WashGreen, background = Color.White)
-                        Column(Modifier.weight(1f)) {
-                            Text("Deterjen Hypoallergenic +Rp 2.000", style = MaterialTheme.typography.labelMedium, color = WashTeal)
-                            Text("Pilihan untuk kulit sensitif & bayi", style = MaterialTheme.typography.bodySmall, color = WashMuted)
-                        }
-                        Switch(draft.hypoallergenic, { onChange(draft.copy(hypoallergenic = it)) }, Modifier.testTag("checkout_hypoallergenic"))
-                    }
-                }
-                WashField(draft.clothingNotes, { onChange(draft.copy(clothingNotes = it)) },
-                    "Catatan pakaian khusus", "checkout_clothing_notes", multiline = true)
-                WashField(draft.weightInput, { onChange(draft.copy(weightInput = it)) }, "Estimasi Berat (kg)", "checkout_weight",
-                    KeyboardType.Decimal, if (draft.weightInput.isNotBlank() && draft.weightKg == null) "Masukkan berat lebih dari 0, maksimal 100 kg" else null)
-                Text("Berat akhir dikonfirmasi saat cucian ditimbang di outlet.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Spa, null, Modifier.size(18.dp), tint = WashTeal)
+                Spacer(Modifier.width(5.dp))
+                Text("Pilihan Aroma Parfum", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text("Gratis", style = MaterialTheme.typography.labelMedium, color = WashGreen)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                fragrances.forEachIndexed { index, fragrance ->
+                    FragranceChoice(fragrance, draft.fragrance == fragrance, index, Modifier.weight(1f)) {
+                        onChange(draft.copy(fragrance = fragrance))
+                    }
+                }
+            }
+            CheckoutCard(color = WashSoftBlue) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CheckoutIcon(Icons.Outlined.HealthAndSafety, color = WashGreen, background = Color.White)
+                    Column(Modifier.weight(1f)) {
+                        Text("Deterjen Hypoallergenic +Rp 2.000", style = MaterialTheme.typography.labelMedium, color = WashTeal)
+                        Text("Pilihan untuk kulit sensitif & bayi", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                    }
+                    Switch(draft.hypoallergenic, { onChange(draft.copy(hypoallergenic = it)) }, Modifier.testTag("checkout_hypoallergenic"))
+                }
+            }
+            WashField(draft.clothingNotes, { onChange(draft.copy(clothingNotes = it)) },
+                "Catatan pakaian khusus", "checkout_clothing_notes", multiline = true)
+            WashField(draft.weightInput, { onChange(draft.copy(weightInput = it)) }, "Estimasi Berat (kg)", "checkout_weight",
+                KeyboardType.Decimal, if (draft.weightInput.isNotBlank() && draft.weightKg == null) "Masukkan berat lebih dari 0, maksimal 100 kg" else null)
+            Text("Berat akhir dikonfirmasi saat cucian ditimbang di outlet.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
         }
         CheckoutFooter {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -115,7 +104,7 @@ fun ChooseServiceScreen(draft: CheckoutDraft, services: List<LaundryService>, fr
                     Text(rupiah(quote.total), color = WashTeal, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("checkout_estimate_total"))
                 }
                 CheckoutAction("Lanjut Bayar  →", onContinue, "service_continue", Modifier.weight(1.4f),
-                    draft.locationReady && draft.category == "Kiloan" && draft.weightKg != null && selectedService != null)
+                    draft.locationReady && draft.weightKg != null && selectedService != null)
             }
         }
     }

@@ -38,6 +38,7 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var linking by remember(customer.id) { mutableStateOf(false) }
     var fragrance by rememberSaveable(customer.id) { mutableStateOf(customer.fragrance) }
     var notes by rememberSaveable(customer.id) { mutableStateOf(customer.notes) }
     var notifications by rememberSaveable(customer.id) { mutableStateOf(customer.notificationEnabled) }
@@ -140,7 +141,12 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
             Spacer(Modifier.width(8.dp))
             Text(if (saving) "Menyimpan…" else "Simpan Perubahan", style = MaterialTheme.typography.labelLarge)
         }
-        TextButton(onLogout, Modifier.align(Alignment.CenterHorizontally).testTag("logout"), colors = ButtonDefaults.textButtonColors(contentColor = WashError)) {
+        if (vm.canLinkLegacy) {
+            TextButton({ linking = true }, Modifier.align(Alignment.CenterHorizontally).testTag("link_legacy"),
+                enabled = !saving) { Text("Pulihkan riwayat lokal") }
+        }
+        TextButton(onLogout, Modifier.align(Alignment.CenterHorizontally).testTag("logout"), enabled = !saving,
+            colors = ButtonDefaults.textButtonColors(contentColor = WashError)) {
             Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp)); Text(" Keluar dari Akun")
         }
         Text("Laundry Pintar & Praktis", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = WashMuted, textAlign = TextAlign.Center)
@@ -153,6 +159,33 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
                 saving = false
             }
         }
+    }
+    if (linking) {
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!saving) linking = false },
+            title = { Text("Pulihkan riwayat lokal") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Masukkan kata sandi akun MAXWASH lama pada perangkat ini untuk mengaitkan pesanan dan nota ke akun Anda.")
+                    WashField(password, { password = it }, "Kata sandi akun lama", "legacy_password",
+                        KeyboardType.Password, password = true, enabled = !saving)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    saving = true
+                    scope.launch {
+                        if (vm.linkLegacy(password)) {
+                            linking = false
+                            feedback("Riwayat lokal sudah ditautkan.")
+                        }
+                        saving = false
+                    }
+                }, enabled = password.isNotBlank() && !saving) { Text(if (saving) "Memeriksa…" else "Tautkan data") }
+            },
+            dismissButton = { TextButton({ linking = false }, enabled = !saving) { Text("Batal") } }
+        )
     }
 }
 
@@ -172,25 +205,10 @@ private fun ProfileIdentityCard(customer: Customer) {
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("PELANGGAN MAXWASH", style = MaterialTheme.typography.labelSmall, color = WashTeal)
+                    Text(if (customer.role == AccountRole.OPERATOR) "OPERATOR MAXWASH" else "PELANGGAN MAXWASH",
+                        style = MaterialTheme.typography.labelSmall, color = WashTeal)
                     Text(customer.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("profile_name"))
                     Text(customer.phone, style = MaterialTheme.typography.bodySmall, color = WashMuted)
-                }
-            }
-            HorizontalDivider(color = WashTeal.copy(alpha = 0.10f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.WorkspacePremium, null, Modifier.size(19.dp), tint = WashTeal)
-                    Text(customer.membership, style = MaterialTheme.typography.labelLarge, color = WashTeal)
-                }
-                Surface(shape = RoundedCornerShape(10.dp), color = Color.White, border = BorderStroke(1.dp, WashBorder)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.Stars, null, Modifier.size(17.dp), tint = WashGreen)
-                        Text("${customer.points} Poin", style = MaterialTheme.typography.labelMedium, color = WashNavy)
-                    }
                 }
             }
         }
@@ -251,7 +269,11 @@ private fun EditProfileDialog(customer: Customer, onDismiss: () -> Unit, onSave:
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WashField(name, { name = it }, "Nama Lengkap", "edit_name", error = FormValidation.name(name))
                 WashField(phone, { phone = it.filter { c -> c in '0'..'9' } }, "Nomor Handphone", "edit_phone", KeyboardType.Number, FormValidation.phone(phone))
-                WashField(email, { email = it }, "Email", "edit_email", KeyboardType.Email, FormValidation.email(email))
+                if (customer.authBacked) {
+                    Text("Email login · ${customer.email}", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    WashField(email, { email = it }, "Email", "edit_email", KeyboardType.Email, FormValidation.email(email))
+                }
                 WashField(address, { address = it }, "Alamat", "edit_address", error = if (address.isBlank()) "Alamat wajib diisi" else null, multiline = true)
             }
         }, confirmButton = { TextButton({ onSave(customer.copy(name = name, phone = phone, email = email, address = address)) }, enabled = valid, modifier = Modifier.testTag("edit_save")) { Text("Simpan") } },

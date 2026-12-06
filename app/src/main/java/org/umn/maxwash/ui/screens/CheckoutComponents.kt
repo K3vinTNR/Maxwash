@@ -25,9 +25,16 @@ import org.umn.maxwash.ui.theme.*
 val CheckoutDraftSaver = listSaver<CheckoutDraft, String>(
     save = { listOf(it.address, it.addressNotes, it.outletId, it.collection.name, it.pickupDay.toString(),
         it.pickupSlot, it.serviceId, it.weightInput, it.fragrance, it.hypoallergenic.toString(),
-        it.clothingNotes, it.category, it.promoCode, it.payment.name) },
-    restore = { CheckoutDraft(it[0], it[1], it[2], CollectionMethod.valueOf(it[3]), it[4].toInt(),
-        it[5], it[6], it[7], it[8], it[9].toBoolean(), it[10], it[11], it[12], PaymentMethod.valueOf(it[13])) }
+        // Retain the slot used by the old service category when restoring saved checkout state.
+        it.clothingNotes, "", it.promoCode, it.payment.name,
+        it.pickupPoint?.latitude?.toString().orEmpty(), it.pickupPoint?.longitude?.toString().orEmpty(), it.pickupFromDevice.toString()) },
+    restore = {
+        val lat = it.getOrNull(14)?.toDoubleOrNull()
+        val lng = it.getOrNull(15)?.toDoubleOrNull()
+        CheckoutDraft(it[0], it[1], it[2], CollectionMethod.valueOf(it[3]), it[4].toInt(),
+            it[5], it[6], it[7], it[8], it[9].toBoolean(), it[10], it[12], PaymentMethod.valueOf(it[13]),
+            if (lat != null && lng != null) MapPoint(lat, lng) else null, it.getOrNull(16).toBoolean())
+    }
 )
 
 @Composable

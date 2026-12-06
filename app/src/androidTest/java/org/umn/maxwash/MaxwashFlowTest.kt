@@ -20,6 +20,7 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import java.io.File
+import java.util.UUID
 import org.umn.maxwash.data.LaundryStatus
 import org.umn.maxwash.data.local.StatusEventEntity
 
@@ -28,6 +29,8 @@ class MaxwashFlowTest {
     val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var activeOrderId: String
     private lateinit var completedOrderId: String
+    private lateinit var activeOrderCode: String
+    private lateinit var completedOrderCode: String
     private lateinit var activeNotificationId: String
     @get:Rule val rules: TestRule = RuleChain.outerRule(object : ExternalResource() {
         override fun before() {
@@ -45,12 +48,16 @@ class MaxwashFlowTest {
                 completedOrderId = repository.createOrder("SVC-003", 2.0, "OUT-002")
                 val dao = app.database.dao()
                 val orders = dao.customerWithOrders(customer.id)!!.orders
+                activeOrderCode = orders.single { it.order.id == activeOrderId }.order.orderCode
+                completedOrderCode = orders.single { it.order.id == completedOrderId }.order.orderCode
                 dao.saveOrders(orders.map { detail -> detail.order.copy(status =
                     if (detail.order.id == activeOrderId) LaundryStatus.PROCESSING.name else LaundryStatus.COLLECTED.name) })
                 dao.saveHistory(orders.flatMap { detail ->
                     val status = if (detail.order.id == activeOrderId) LaundryStatus.PROCESSING else LaundryStatus.COLLECTED
-                    LaundryStatus.entries.take(status.ordinal + 1).mapIndexed { index, stage ->
-                        StatusEventEntity(detail.order.id, stage.name, detail.order.createdAt + index * 1000L)
+                    (1..status.ordinal).map { index ->
+                        StatusEventEntity(UUID.randomUUID().toString(), detail.order.id,
+                            LaundryStatus.entries[index - 1].name, LaundryStatus.entries[index].name,
+                            detail.order.createdAt + index * 1000L, detail.order.sync)
                     }
                 })
                 activeNotificationId = repository.readData().notifications.single { it.orderId == activeOrderId }.id
@@ -97,14 +104,14 @@ class MaxwashFlowTest {
         awaitLogin(); capture("login"); login(); capture("home")
         compose.onNodeWithTag("nav_orders").performClick(); capture("my-orders")
         compose.onNodeWithTag("order_$activeOrderId").performClick()
-        compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderId")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderCode")
         compose.onNodeWithTag("detail_status").assertTextEquals("Sedang Diproses"); capture("order-details")
         compose.onNodeWithText("Hubungi Kasir Outlet").assertDoesNotExist()
         compose.onNodeWithTag("back").performClick()
         compose.onNodeWithTag("filter_COMPLETED").performClick()
         compose.onNodeWithTag("order_$activeOrderId").assertDoesNotExist()
         compose.onNodeWithTag("order_$completedOrderId").performClick()
-        compose.onNodeWithTag("detail_id").assertTextEquals("#$completedOrderId")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#$completedOrderCode")
         compose.onNodeWithTag("detail_status").assertTextEquals("Sudah Diambil")
         compose.onNodeWithTag("back").performClick()
         compose.onNodeWithTag("order_$completedOrderId").assertExists()
@@ -180,7 +187,7 @@ class MaxwashFlowTest {
     @Test fun notificationsOpenTheirOwnOrderAndRetainReadState() {
         login(); compose.onNodeWithTag("nav_notifications").performClick(); capture("notifications")
         compose.onNodeWithTag("notification_$activeNotificationId").performClick()
-        compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderId")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderCode")
         compose.onNodeWithTag("back").performClick()
         awaitText("1 Baru")
         compose.onNodeWithText("1 Baru").assertExists()
@@ -215,15 +222,25 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("nav_orders").performClick()
         compose.onNodeWithTag("order_$activeOrderId").assertDoesNotExist()
         compose.onNodeWithTag("add_order").performClick()
-        input("new_order_weight", "2.5")
+        compose.onNodeWithTag("pickup_edit_address").performScrollTo().performClick()
+        compose.onNodeWithTag("pickup_address_input").performTextInput("Jl. Penjemputan No. 12")
         closeSoftKeyboard()
-        compose.onNodeWithTag("new_order_save").performClick()
+        compose.onNodeWithTag("pickup_address_save").performClick()
+        compose.onNodeWithTag("pickup_continue").performClick()
+        compose.onNodeWithTag("checkout_service_SVC-001").performScrollTo().performClick()
+        input("checkout_weight", "2.5")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("service_continue").performClick()
+        compose.onNodeWithTag("payment_pay_now").performClick()
+        awaitTag("home_track")
+        compose.onNodeWithTag("home_track").performClick()
         awaitTag("detail_id")
         compose.onNodeWithTag("detail_status").assertTextEquals("Pesanan Diterima")
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         compose.onNodeWithTag("detail_status").assertTextEquals("Pesanan Diterima")
         compose.onNodeWithTag("back").performClick()
+        compose.onNodeWithTag("nav_orders").performClick()
         compose.onNodeWithTag("order_$activeOrderId").assertDoesNotExist()
         compose.onNodeWithText("Rp 17.500").assertExists()
     }
@@ -429,17 +446,17 @@ class MaxwashFlowTest {
         org.junit.Assert.assertEquals("OUT-002", order.outletId)
         org.junit.Assert.assertEquals(LaundryStatus.RECEIVED, order.status)
         org.junit.Assert.assertEquals(3, data.notifications.size)
-        compose.onNodeWithTag("home_order_id").assertTextEquals("ORDER #${order.id}")
+        compose.onNodeWithTag("home_order_id").assertTextEquals("ORDER #${order.orderCode}")
         compose.onNodeWithTag("home_order_service").assertTextEquals(order.service)
         compose.onNodeWithTag("home_order_weight").assertTextEquals("4.8 kg")
         awaitFeedbackGone("Pesanan dibuat. Pembayaran dilakukan di outlet.")
         capture("checkout-order-home")
         compose.activityRule.scenario.recreate()
         awaitTag("home_order_id")
-        compose.onNodeWithTag("home_order_id").assertTextEquals("ORDER #${order.id}")
+        compose.onNodeWithTag("home_order_id").assertTextEquals("ORDER #${order.orderCode}")
         compose.onNodeWithTag("home_track").performScrollTo().performClick()
         awaitTag("order_details")
-        compose.onNodeWithTag("detail_id").assertTextEquals("#${order.id}")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#${order.orderCode}")
         compose.onNodeWithTag("detail_service").assertTextEquals(order.service)
         compose.onNodeWithTag("detail_weight").assertTextEquals("4.8 kg")
         compose.onNodeWithTag("detail_total").assertTextEquals("Rp 73.800")
@@ -447,7 +464,7 @@ class MaxwashFlowTest {
         capture("checkout-order-tracking")
         compose.activityRule.scenario.recreate()
         awaitTag("detail_id")
-        compose.onNodeWithTag("detail_id").assertTextEquals("#${order.id}")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#${order.orderCode}")
         compose.onNodeWithTag("detail_total").assertTextEquals("Rp 73.800")
         runBlocking { org.junit.Assert.assertEquals(3, app.repository.readData().orders.size) }
         compose.onNodeWithTag("back").performClick()
@@ -468,10 +485,10 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("pickup_address").assertExists()
         compose.onNodeWithTag("pickup_continue").performClick()
         awaitTag("choose_service_screen")
-        compose.onNodeWithTag("category_Satuan / Bedding").performClick()
-        compose.onNodeWithText("Layanan belum tersedia").assertExists()
+        compose.onNodeWithText("Layanan Kiloan").assertExists()
+        compose.onNodeWithText("Satuan / Bedding").assertDoesNotExist()
+        compose.onNodeWithText("Dry Cleaning").assertDoesNotExist()
         compose.onNodeWithTag("service_continue").assertIsNotEnabled()
-        compose.onNodeWithTag("category_Kiloan").performClick()
         input("checkout_weight", "2")
         closeSoftKeyboard()
         compose.onNodeWithTag("service_continue").performClick()

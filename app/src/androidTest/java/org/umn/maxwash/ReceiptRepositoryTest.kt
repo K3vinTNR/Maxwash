@@ -24,7 +24,8 @@ class ReceiptRepositoryTest {
 
     private fun open() {
         database = Room.databaseBuilder(context, MaxwashDatabase::class.java, name)
-            .addMigrations(MaxwashDatabase.MIGRATION_1_2).build()
+            .addMigrations(MaxwashDatabase.MIGRATION_1_2, MaxwashDatabase.MIGRATION_2_3,
+                MaxwashDatabase.MIGRATION_3_4, MaxwashDatabase.MIGRATION_4_5, MaxwashDatabase.MIGRATION_5_6).build()
         repository = RoomRepository(database, CatalogData(context))
     }
 
@@ -85,11 +86,31 @@ class ReceiptRepositoryTest {
         } finally { database.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_receipt") }
     }
 
-    @Test fun versionOneMigrationPreservesAccountsOrdersHistoryAndNotificationsWithoutInventingPaidReceipts() = runBlocking {
+    @Test fun failingOutboxInsertRollsBackCompleteCheckout() = runBlocking {
+        val before = repository.readData()
+        val owner = before.customer!!.id
+        val outbox = database.dao().pendingChanges(owner)
+        val raw = database.openHelper.writableDatabase
+        raw.execSQL("""CREATE TRIGGER reject_sync_entry BEFORE INSERT ON sync_outbox WHEN NEW.entityType = 'NOTIFICATION'
+            BEGIN SELECT RAISE(ABORT, 'outbox unavailable'); END""")
+        try {
+            try {
+                repository.createCheckoutOrder(draft())
+                fail("Expected outbox failure")
+            } catch (_: android.database.sqlite.SQLiteException) {
+                assertEquals(before, repository.readData())
+                assertEquals(outbox, database.dao().pendingChanges(owner))
+            }
+        } finally {
+            raw.execSQL("DROP TRIGGER reject_sync_entry")
+        }
+    }
+
+    private fun seedLegacyDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
         database.close()
         context.deleteDatabase(name)
         val testContext = InstrumentationRegistry.getInstrumentation().context
-        val schema = JSONObject(testContext.assets.open("org.umn.maxwash.data.local.MaxwashDatabase/1.json")
+        val schema = JSONObject(testContext.assets.open("org.umn.maxwash.data.local.MaxwashDatabase/$version.json")
             .bufferedReader().use { it.readText() }).getJSONObject("database")
         val file = context.getDatabasePath(name)
         file.parentFile!!.mkdirs()
@@ -116,12 +137,17 @@ class ReceiptRepositoryTest {
             old.execSQL("INSERT INTO notifications VALUES ('OLD-N','OLD-ORDER','Pesanan Dicatat','Data lama',1000,0)")
             old.execSQL("INSERT INTO app_session VALUES (1,'OLD','OUT-001')")
             old.execSQL("INSERT INTO metadata VALUES ('initialized','1')")
-            old.version = 1
+            seed(old)
+            old.version = version
         }
+    }
+
+    @Test fun versionOneMigrationPreservesAccountsOrdersHistoryAndNotificationsWithoutInventingPaidReceipts() = runBlocking {
+        seedLegacyDatabase(1) {}
         open(); repository.initialize()
         val migrated = repository.readData()
         assertEquals("Data Lama", migrated.customer!!.name)
-        assertEquals("OLD-ORDER", migrated.orders.single().id)
+        assertEquals("OLD-ORDER", migrated.orders.single().orderCode)
         assertEquals(14000, migrated.orders.single().total)
         assertEquals(1, migrated.orders.single().history.size)
         assertEquals(1, migrated.notifications.size)
@@ -131,5 +157,77 @@ class ReceiptRepositoryTest {
         repository.createCheckoutOrder(CheckoutDraft(address = "Alamat", outletId = "OUT-001", serviceId = "SVC-001", weightInput = "2"))
         assertTrue(repository.readData().receipts.single().isPaid)
         assertEquals(2, repository.readData().orders.size)
+    }
+
+    @Test fun versionTwoMigrationRetainsBothOwnersReceiptSnapshotAndOutboxAcrossReopen() = runBlocking {
+        seedLegacyDatabase(2) { old ->
+            old.execSQL("UPDATE orders SET status = 'PROCESSING' WHERE id = 'OLD-ORDER'")
+            old.execSQL("INSERT INTO status_events VALUES ('OLD-ORDER','PROCESSING',1200)")
+            old.execSQL("UPDATE notifications SET isRead = 1 WHERE id = 'OLD-N'")
+            old.execSQL("""INSERT INTO receipts VALUES ('OLD-ORDER','NT-EXISTING',1000,1100,
+                'Nama Outlet Asli','Alamat Outlet Asli','Nama Pada Nota','081111111111','nota@example.com','Alamat Nota',
+                'Layanan Asli',2.0,7000,'Lavender','Pisahkan pakaian',14000,0,0,'','QRIS',14000)""")
+            val password = PasswordHasher.hash("OtherPass123")
+            old.execSQL("""INSERT INTO customers VALUES ('OTHER','Pelanggan Kedua','081234567898','other@example.com',
+                'Alamat Kedua','','',1,'OUT-001','Member',0,?,?)""", arrayOf(password.value, password.salt))
+            old.execSQL("INSERT INTO orders VALUES ('OTHER-ORDER','OTHER','SVC-001',1.0,1500,'OUT-001','RECEIVED',7000,86401500)")
+            old.execSQL("INSERT INTO status_events VALUES ('OTHER-ORDER','RECEIVED',1500)")
+            old.execSQL("INSERT INTO notifications VALUES ('OTHER-N','OTHER-ORDER','Pesanan Dicatat','Data lain',1500,0)")
+        }
+        open()
+        repository.initialize()
+        val data = repository.readData()
+        assertEquals(AccountRole.CUSTOMER, data.customer?.role)
+        assertTrue(database.dao().operatorOrders("OLD").isEmpty())
+        val order = data.orders.single()
+        val receipt = data.receipts.single()
+        assertEquals("OLD-ORDER", order.orderCode)
+        assertEquals(order.id, UUID.fromString(order.id).toString())
+        assertEquals(listOf(LaundryStatus.RECEIVED, LaundryStatus.PROCESSING), order.history.map { it.status })
+        assertEquals("Alamat Nota", order.pickupAddress)
+        assertNull(order.pickupStartsAt)
+        assertNull(order.pickupLat)
+        assertEquals(PaymentStatus.PAID, order.paymentStatus)
+        assertEquals(order.id, receipt.orderId)
+        assertEquals("NT-EXISTING", receipt.number)
+        assertEquals("Nama Pada Nota", receipt.customerName)
+        assertEquals("Layanan Asli", receipt.serviceName)
+        assertEquals(1100L, receipt.paidAt)
+        assertEquals(14000, receipt.total)
+        assertEquals(order.id, data.notifications.single().orderId)
+        assertTrue(data.notifications.single().isRead)
+
+        val dao = database.dao()
+        val migrated = dao.customerWithOrders("OLD")!!.orders.single()
+        assertEquals(SyncState.PENDING, migrated.order.sync.syncState)
+        assertEquals(1200L, migrated.order.sync.updatedAt)
+        val children = migrated.history.map { it.id to it.sync } +
+            migrated.receipts.map { it.id to it.sync } + migrated.notifications.map { it.id to it.sync }
+        for ((id, sync) in children) {
+            assertEquals(id, UUID.fromString(id).toString())
+            assertEquals("OLD", sync.userId)
+            assertEquals(SyncState.PENDING, sync.syncState)
+            assertFalse(sync.isDeleted)
+        }
+        val outbox = dao.pendingChanges("OLD")
+        assertEquals(listOf("PROFILE", "ORDER", "STATUS_HISTORY", "STATUS_HISTORY", "RECEIPT", "NOTIFICATION"),
+            outbox.map { it.entityType })
+        val profile = JSONObject(outbox.first().payloadJson)
+        assertFalse(profile.has("passwordHash"))
+        assertFalse(profile.has("passwordSalt"))
+        assertEquals("OLD", profile.getString("userId"))
+        assertEquals(4, dao.pendingChanges("OTHER").size)
+        database.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+
+        database.close()
+        open()
+        assertEquals(data, repository.readData())
+        assertEquals(outbox, database.dao().pendingChanges("OLD"))
+        repository.logout()
+        assertTrue(repository.login("other@example.com", "OtherPass123"))
+        val other = repository.readData()
+        assertEquals("OTHER-ORDER", other.orders.single().orderCode)
+        assertEquals(PaymentStatus.UNKNOWN, other.orders.single().paymentStatus)
+        assertTrue(other.receipts.isEmpty())
     }
 }

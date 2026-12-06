@@ -1,20 +1,41 @@
+import groovy.json.JsonSlurper
+import java.util.Base64
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
 }
 
-val mapProperties = Properties().apply {
+val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
 val tomTomApiKey = providers.environmentVariable("TOMTOM_API_KEY").orNull
-    ?.takeIf { it.isNotBlank() } ?: mapProperties.getProperty("TOMTOM_API_KEY", "").trim()
-val quotedTomTomApiKey = "\"" + tomTomApiKey.replace("\\", "\\\\").replace("\"", "\\\"")
-    .replace("\n", "\\n").replace("\r", "\\r") + "\""
+    ?.takeIf { it.isNotBlank() } ?: localProperties.getProperty("TOMTOM_API_KEY", "").trim()
+val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
+val supabaseKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
+    .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }
+
+fun isAnonKey(value: String): Boolean {
+    val parts = value.split('.')
+    if (parts.size != 3) return false
+    return runCatching {
+        val payload = String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8)
+        val claims = JsonSlurper().parseText(payload) as? Map<*, *>
+        claims?.get("role") == "anon"
+    }.getOrDefault(false)
+}
+
+require(supabaseKey.isEmpty() || supabaseKey.startsWith("sb_publishable_") || isAnonKey(supabaseKey)) {
+    "Gunakan Supabase publishable key atau legacy anon key di local.properties."
+}
+
+fun buildConfigString(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+    .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
 
 android {
     namespace = "org.umn.maxwash"
@@ -30,7 +51,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "org.umn.maxwash.MaxwashTestRunner"
-        buildConfigField("String", "TOMTOM_API_KEY", quotedTomTomApiKey)
+        buildConfigField("String", "TOMTOM_API_KEY", buildConfigString(tomTomApiKey))
+        buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(supabaseKey))
     }
 
     buildTypes {
@@ -57,6 +80,11 @@ room {
 dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.google.play.services.location)
+    implementation(libs.ktor.client.android)
+    implementation(libs.kotlinx.serialization.json)
     ksp(libs.androidx.room.compiler)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -70,6 +98,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.compose.material.icons.extended)
     testImplementation(libs.junit)
+    testImplementation(libs.ktor.client.mock)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

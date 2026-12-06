@@ -7,6 +7,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
@@ -17,54 +20,92 @@ import kotlinx.coroutines.Dispatchers
 import org.umn.maxwash.ui.components.*
 import org.umn.maxwash.ui.screens.*
 import org.umn.maxwash.ui.theme.*
+import org.umn.maxwash.data.AccountRole
 import org.umn.maxwash.data.CheckoutDraft
+import org.umn.maxwash.nativefeatures.OrderNotificationLink
 
 @Composable
-fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "splash") {
+fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "splash",
+    orderLink: OrderNotificationLink? = null, onOrderLinkConsumed: (OrderNotificationLink) -> Unit = {}) {
     val nav = rememberNavController()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route ?: startDestination
-    val auth = route in listOf("splash", "login", "register")
-    val checkout = route in listOf("pickup", "choose_service", "confirm_payment")
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val feedback: (String) -> Unit = { message -> scope.launch(Dispatchers.Main.immediate) { snackbar.showSnackbar(message) } }
-    fun topNavigate(destination: String) {
-        nav.navigate(destination) {
-            popUpTo("home") { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-    fun enterHome() { nav.navigate("home") { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true } }
-    fun logout() { scope.launch(Dispatchers.Main.immediate) {
-        if (vm.logout()) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
-    } }
-    fun details(id: String) { nav.navigate("orders/$id") }
-    fun receipt(id: String) { nav.navigate("receipts/$id") { launchSingleTop = true } }
-    LaunchedEffect(route, vm.signedIn, vm.isLoading) {
-        if (!vm.isLoading) {
-            if (!auth && !vm.signedIn) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
-            else if (route in listOf("login", "register") && vm.signedIn) enterHome()
-        }
-    }
-    LaunchedEffect(vm.errorMessage) {
-        if (vm.errorMessage != null && !auth) {
-            snackbar.showSnackbar(vm.errorMessage!!)
-            vm.clearError()
-        }
-    }
-    if (vm.isLoading || (vm.errorMessage != null && vm.outlets.isEmpty())) {
+    val roomLoad by vm.roomLoadState.collectAsStateWithLifecycle()
+    val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
+    val editState by vm.orderEditUiState.collectAsStateWithLifecycle()
+    if (roomLoad != RoomLoadState.READY) {
         Surface(Modifier.fillMaxSize(), color = WashBackground) {
-            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (vm.isLoading) CircularProgressIndicator()
-                else {
-                    Text(vm.errorMessage.orEmpty())
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+            ) {
+                if (roomLoad == RoomLoadState.LOADING) {
+                    CircularProgressIndicator()
+                    Text("Memuat data perangkat…")
+                } else {
+                    Text("Data perangkat gagal dimuat.", color = WashError)
                     TextButton(vm::retryLoading) { Text("Coba lagi") }
                 }
             }
         }
         return
+    }
+    val route = entry?.destination?.route ?: startDestination
+    val auth = route in listOf("splash", "login", "register")
+    val operator = vm.customer?.role == AccountRole.OPERATOR
+    val landing = if (operator) "operator" else "home"
+    val operatorRoute = route == "operator" || route.startsWith("operator/")
+    val hidesNavigation = route in listOf("pickup", "choose_service", "confirm_payment", "orders/{orderId}/edit")
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val feedback: (String) -> Unit = { message -> scope.launch(Dispatchers.Main.immediate) { snackbar.showSnackbar(message) } }
+    fun topNavigate(destination: String) {
+        nav.navigate(destination) {
+            popUpTo(landing) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    fun enterHome() { nav.navigate(landing) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true } }
+    fun logout() { scope.launch(Dispatchers.Main.immediate) {
+        if (vm.logout()) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+    } }
+    fun details(id: String) { nav.navigate("orders/$id") }
+    fun receipt(id: String) { nav.navigate("receipts/$id") { launchSingleTop = true } }
+    LaunchedEffect(route, vm.signedIn, operator) {
+        if (!auth && !vm.signedIn) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
+        else if (route in listOf("login", "register") && vm.signedIn) enterHome()
+        else if (!auth && vm.signedIn && operatorRoute != operator) enterHome()
+    }
+    LaunchedEffect(route) { if (route != "pickup") vm.clearPickupLocation() }
+    LaunchedEffect(orderLink, entry, vm.signedIn, operator) {
+        val link = orderLink ?: return@LaunchedEffect
+        val source = entry ?: return@LaunchedEffect
+        if (auth || !vm.signedIn) return@LaunchedEffect
+        if (operator) {
+            onOrderLinkConsumed(link)
+            return@LaunchedEffect
+        }
+        lifecycle.withResumed { }
+        source.lifecycle.withResumed { }
+        val canOpen = vm.openSystemNotification(link.orderId, link.notificationId)
+        lifecycle.withResumed {
+            if (nav.currentBackStackEntry != source) return@withResumed
+            if (!canOpen) {
+                feedback("Pesanan tidak tersedia untuk akun ini.")
+            } else if (source.destination.route != "orders/{orderId}" || source.arguments?.getString("orderId") != link.orderId) {
+                details(link.orderId)
+            }
+            onOrderLinkConsumed(link)
+        }
+    }
+    val operationError = vm.errorMessage
+    LaunchedEffect(operationError, auth) {
+        if (operationError != null && !auth) {
+            snackbar.showSnackbar(operationError)
+            vm.clearError()
+        }
     }
     var checkoutDraft by rememberSaveable(vm.customer?.id, stateSaver = CheckoutDraftSaver) {
         mutableStateOf(CheckoutDraft(address = vm.customer?.address.orEmpty(), addressNotes = vm.customer?.notes.orEmpty(),
@@ -99,20 +140,30 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Scaffold(Modifier.widthIn(max = 600.dp).fillMaxSize(), containerColor = WashBackground,
                 topBar = {
-                    if (route in listOf("choose_service", "confirm_payment")) CheckoutHeader(
-                        if (route == "choose_service") "Pilih Layanan" else "Konfirmasi Pembayaran",
-                        { if (!vm.isSubmittingCheckout) nav.popBackStack() },
-                        { if (!vm.isSubmittingCheckout) topNavigate("profile") })
-                    else if (!auth) WashHeader(when (route) {
-                        "home" -> "HOME"; "orders" -> "PESANAN SAYA"; "history" -> "RIWAYAT PESANAN"
-                        "profile" -> "PROFIL PELANGGAN"; "location" -> "LOKASI LAUNDRY"
-                        "pickup" -> "PENJEMPUTAN"
-                        "receipts", "receipts/{orderId}" -> "NOTA DIGITAL"
-                        "notifications" -> "NOTIFIKASI"; else -> "ORDER TRACKING"
-                    }, vm.unreadCount, { nav.navigate("notifications") { launchSingleTop = true } }, { topNavigate("profile") },
-                        if (route in listOf("location", "notifications", "orders/{orderId}", "pickup", "receipts", "receipts/{orderId}")) ({ nav.popBackStack() }) else null)
+                    Column {
+                        if (route in listOf("choose_service", "confirm_payment")) CheckoutHeader(
+                            if (route == "choose_service") "Pilih Layanan" else "Konfirmasi Pembayaran",
+                            { if (!vm.isSubmittingCheckout) nav.popBackStack() },
+                            { if (!vm.isSubmittingCheckout) topNavigate("profile") })
+                        else if (!auth) WashHeader(when (route) {
+                            "home" -> "HOME"; "orders" -> "PESANAN SAYA"; "history" -> "RIWAYAT PESANAN"
+                            "operator" -> "OPERATOR"; "operator/profile" -> "PROFIL OPERATOR"
+                            "operator/location" -> "LOKASI LAUNDRY"
+                            "profile" -> "PROFIL PELANGGAN"; "location" -> "LOKASI LAUNDRY"
+                            "pickup" -> "PENJEMPUTAN"
+                            "orders/{orderId}/edit" -> "EDIT PESANAN"
+                            "receipts", "receipts/{orderId}" -> "NOTA DIGITAL"
+                            "notifications" -> "NOTIFIKASI"; else -> "ORDER TRACKING"
+                        }, vm.unreadCount,
+                            if (operator) null else ({ nav.navigate("notifications") { launchSingleTop = true } }),
+                            { topNavigate(if (operator) "operator/profile" else "profile") },
+                            if (route in listOf("location", "notifications", "orders/{orderId}", "orders/{orderId}/edit", "pickup", "receipts", "receipts/{orderId}", "operator/profile", "operator/location")) ({
+                                if (route != "orders/{orderId}/edit" || editState?.busy != true) nav.popBackStack()
+                            }) else null)
+                        if (!auth) syncStatus?.let { SyncIndicator(it) }
+                    }
                 },
-                bottomBar = { if (!auth && !checkout) WashBottomBar(when (route) {
+                bottomBar = { if (!auth && !hidesNavigation && !operator && !operatorRoute) WashBottomBar(when (route) {
                     "orders/{orderId}", "receipts/{orderId}" -> "orders"
                     "receipts" -> "home"
                     else -> route
@@ -120,18 +171,35 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                 snackbarHost = { SnackbarHost(snackbar) }) { padding ->
                 NavHost(nav, startDestination, modifier = Modifier.padding(padding).imePadding()) {
                     composable("splash") {
-                        LaunchedEffect(Unit) { delay(500); nav.navigate(if (vm.signedIn) "home" else "login") { popUpTo("splash") { inclusive = true } } }
+                        LaunchedEffect(landing) { delay(500); nav.navigate(if (vm.signedIn) landing else "login") { popUpTo("splash") { inclusive = true } } }
                         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             WashLogo(72); Spacer(Modifier.height(16.dp)); Text("MAXWASH", style = MaterialTheme.typography.headlineLarge)
                             Text("Laundry Pintar & Praktis", color = WashMuted)
                         }
                     }
-                    composable("login") { LoginScreen(vm, ::enterHome, { nav.navigate("register") }) }
-                    composable("register") { RegisterScreen(vm, ::enterHome, { nav.popBackStack() }) }
+                    composable("login") { LoginScreen(vm, { vm.clearAuthNotice(); nav.navigate("register") }) }
+                    composable("register") { RegisterScreen(vm, { vm.clearAuthNotice(); nav.popBackStack() }) }
                     composable("home") { HomeScreen(vm, ::details, ::topNavigate, { nav.navigate("location") }, feedback) }
+                    composable("operator") {
+                        val account = vm.customer?.takeIf { it.role == AccountRole.OPERATOR } ?: return@composable
+                        val operatorVm: OperatorViewModel = viewModel()
+                        val panel by operatorVm.uiState.collectAsState()
+                        LaunchedEffect(account.id) { operatorVm.bind(account.id) }
+                        OperatorScreen(panel.takeIf { it.uid == account.id } ?: OperatorUiState(), syncStatus,
+                            serviceName = { id -> vm.services.find { it.id == id }?.name ?: id },
+                            outletName = { id -> vm.outlet(id)?.name ?: id },
+                            onSearch = operatorVm::search, onSelect = operatorVm::selectOrder,
+                            onDismiss = operatorVm::dismissConfirmation, onAdvance = operatorVm::advance, onRetry = operatorVm::retry)
+                    }
+                    composable("operator/profile") {
+                        if (operator) ProfileScreen(vm, ::logout, { nav.navigate("operator/location") }, feedback)
+                    }
+                    composable("operator/location") { if (operator) LocationScreen(vm, feedback) }
                     composable("pickup") {
+                        val locationState by vm.pickupLocationUiState.collectAsState()
                         PickupScreen(checkoutDraft, vm.outlets, { checkoutDraft = it },
-                            { nav.navigate("choose_service") { launchSingleTop = true } }, feedback)
+                            { nav.navigate("choose_service") { launchSingleTop = true } }, feedback, locationState,
+                            vm::capturePickupLocation, vm::cancelPickupLocation, vm::clearPickupLocation)
                     }
                     composable("choose_service") {
                         ChooseServiceScreen(checkoutDraft, vm.services, vm.fragrances, { checkoutDraft = it },
@@ -142,14 +210,39 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                             vm.outlet(checkoutDraft.outletId), { checkoutDraft = it }, vm.isSubmittingCheckout,
                             { vm.submitCheckout(checkoutDraft) })
                     }
-                    composable("orders") { OrdersScreen(vm, ::details, ::receipt) }
-                    composable("history") { OrdersScreen(vm, ::details, ::receipt) }
+                    composable("orders") { OrdersScreen(vm, ::details, ::receipt, { nav.navigate("pickup") }) }
+                    composable("history") { OrdersScreen(vm, ::details, ::receipt, { nav.navigate("pickup") }) }
                     composable("orders/{orderId}", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
                         val id = backStack.arguments?.getString("orderId")
-                        OrderDetailsScreen(vm, id, {
-                            vm.order(id)?.let { vm.selectOutlet(it.outletId) }
-                            nav.navigate("location")
-                        }, ::receipt)
+                        val order = vm.order(id)
+                        val cancelState by vm.orderCancelUiState.collectAsState()
+                        val cancellation = cancelState?.takeIf { it.orderId == id }
+                        LaunchedEffect(cancellation?.saved) {
+                            if (cancellation?.saved == true) vm.dismissOrderCancellation()
+                        }
+                        OrderDetailsScreen(order, order?.let { vm.outlet(it.outletId) }, cancellation,
+                            onLocation = {
+                                order?.let { vm.selectOutlet(it.outletId) }
+                                nav.navigate("location")
+                            }, onReceipt = ::receipt, onEdit = {
+                                order?.let {
+                                    vm.openOrderEditor(it.id, reset = true)
+                                    nav.navigate("orders/${it.id}/edit")
+                                }
+                            }, onCancel = { order?.let { vm.requestOrderCancellation(it.id) } },
+                            onConfirmCancel = vm::confirmOrderCancellation, onDismissCancel = vm::dismissOrderCancellation)
+                    }
+                    composable("orders/{orderId}/edit", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
+                        val id = backStack.arguments?.getString("orderId")
+                        val state = editState?.takeIf { it.orderId == id }
+                        LaunchedEffect(id) { if (id != null) vm.openOrderEditor(id) }
+                        LaunchedEffect(state?.saved) {
+                            if (state?.saved == true) {
+                                vm.clearOrderEditor()
+                                if (nav.currentBackStackEntry == backStack) nav.popBackStack()
+                            }
+                        }
+                        EditOrderScreen(vm.order(id), state, vm::updateOrderEdit, vm::saveOrderEdit)
                     }
                     composable("receipts") { DigitalReceiptsScreen(vm, onAllReceipts = { topNavigate("receipts") }, feedback = feedback) }
                     composable("receipts/{orderId}", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
@@ -157,7 +250,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                     }
                     composable("location") { LocationScreen(vm, feedback) }
                     composable("profile") { ProfileScreen(vm, ::logout, { nav.navigate("location") }, feedback) }
-                    composable("notifications") { NotificationsScreen(vm, ::details) }
+                    composable("notifications") { NotificationsScreen(vm, ::details, { topNavigate("profile") }) }
                 }
             }
         }

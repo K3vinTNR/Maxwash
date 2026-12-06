@@ -37,7 +37,7 @@ fun WashLogo(size: Int = 36) {
 }
 
 @Composable
-fun WashHeader(title: String, unread: Int, onNotifications: () -> Unit, onProfile: () -> Unit, onBack: (() -> Unit)? = null) {
+fun WashHeader(title: String, unread: Int, onNotifications: (() -> Unit)?, onProfile: () -> Unit, onBack: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Kembali")
@@ -50,7 +50,7 @@ fun WashHeader(title: String, unread: Int, onNotifications: () -> Unit, onProfil
             }
             Text(title, style = MaterialTheme.typography.labelSmall)
         }
-        IconButton(onClick = onNotifications, modifier = Modifier.testTag("nav_notifications")) {
+        if (onNotifications != null) IconButton(onClick = onNotifications, modifier = Modifier.testTag("nav_notifications")) {
             BadgedBox(badge = { if (unread > 0) Badge(containerColor = WashTeal) { Text(unread.toString()) } }) {
                 Icon(Icons.Outlined.NotificationsNone, "Notifikasi", tint = WashMuted)
             }

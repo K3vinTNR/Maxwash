@@ -44,7 +44,8 @@ private enum class MapLoad { LOADING, READY, FAILED }
 
 @Composable
 fun PickupMap(address: String, outletAddress: String, outletName: String, pickup: Boolean,
-    onOpenMap: (String) -> Unit, feedback: (String) -> Unit) {
+    onOpenMap: (String) -> Unit, feedback: (String) -> Unit, devicePoint: MapPoint? = null,
+    onPickupLocation: ((String, MapPoint) -> Unit)? = null) {
     val context = LocalContext.current
     val application = context.applicationContext as MaxwashApplication
     val locator = application.addressLocator
@@ -54,14 +55,21 @@ fun PickupMap(address: String, outletAddress: String, outletName: String, pickup
     var retry by remember { mutableIntStateOf(0) }
     val target = (if (showOutlet) outletAddress else address).trim()
     val label = if (showOutlet) outletName else "Alamat Penjemputan"
-    var point by remember(target) { mutableStateOf<MapPoint?>(null) }
+    val currentDevicePoint = devicePoint.takeUnless { showOutlet }
+    var resolvedPoint by remember(target, showOutlet) { mutableStateOf<MapPoint?>(null) }
+    val point = currentDevicePoint ?: resolvedPoint
     var locating by remember(target) { mutableStateOf(configured && target.isNotBlank()) }
     var pageLoad by remember { mutableStateOf(MapLoad.LOADING) }
+    val pickupLocation by rememberUpdatedState(onPickupLocation)
 
-    LaunchedEffect(target, retry) {
-        point = null
-        locating = configured && target.isNotBlank()
-        if (locating) point = locator.locate(target)
+    LaunchedEffect(target, retry, showOutlet, currentDevicePoint) {
+        resolvedPoint = null
+        locating = currentDevicePoint == null && configured && target.isNotBlank()
+        if (locating) {
+            val resolved = locator.locate(target)
+            resolvedPoint = resolved
+            if (!showOutlet && resolved != null) pickupLocation?.invoke(target, resolved)
+        }
         locating = false
     }
     val mapUrl = point?.embeddedMapUrl() ?: INDONESIA_MAP_URL
@@ -106,6 +114,7 @@ fun PickupMap(address: String, outletAddress: String, outletName: String, pickup
                 Text(label, style = MaterialTheme.typography.labelMedium, color = WashNavy,
                     modifier = Modifier.testTag("pickup_map_target"))
                 Text(when {
+                    currentDevicePoint != null -> "Titik dari lokasi perangkat."
                     !configured -> "Peta belum tersedia saat ini."
                     locating -> "Mencari lokasi alamat…"
                     target.isBlank() -> "Tambahkan alamat untuk menampilkan titik."

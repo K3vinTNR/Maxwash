@@ -21,10 +21,11 @@ import org.umn.maxwash.ui.components.*
 import org.umn.maxwash.ui.theme.*
 
 @Composable
-fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit) {
+fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onProfile: () -> Unit) {
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val notifications = vm.notifications.filter { !unreadOnly || !it.isRead }
     LazyColumn(Modifier.fillMaxSize().testTag("notifications_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { OrderNotificationPermission(vm.customer?.notificationEnabled == true, onProfile) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Pemberitahuan", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -50,12 +51,36 @@ fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit) {
                             if (unread) Box(Modifier.size(7.dp).background(WashTeal, CircleShape))
                         }
                         Text(notification.message, style = MaterialTheme.typography.bodyMedium, color = WashMuted)
-                        Text("#${notification.orderId} · ${notification.time}", style = MaterialTheme.typography.labelSmall, color = WashTeal)
+                        Text("#${notification.orderCode} · ${notification.time}", style = MaterialTheme.typography.labelSmall, color = WashTeal)
                         Text(if (unread) "Belum dibaca" else "Sudah dibaca", style = MaterialTheme.typography.labelSmall, color = if (unread) WashTeal else WashMuted)
                     }
                 }
             }
         }
         item { Text("Semua notifikasi status telah ditampilkan", Modifier.padding(vertical = 18.dp), style = MaterialTheme.typography.bodySmall, color = WashMuted) }
+    }
+}
+
+@Composable
+private fun OrderNotificationPermission(profileEnabled: Boolean, onProfile: () -> Unit) {
+    val permission = rememberFeaturePermission(PermissionFeature.NOTIFICATIONS)
+    if (permission.access == PermissionAccess.GRANTED && profileEnabled) return
+
+    WashCard(Modifier.testTag("system_notification_options")) {
+        Text("Notifikasi Android", style = MaterialTheme.typography.titleSmall)
+        val message = when {
+            !profileEnabled -> "Preferensi di Profil sedang nonaktif. Pembaruan tetap tersedia di riwayat ini."
+            permission.access == PermissionAccess.DENIED -> "Izin ditolak. Pembaruan tetap tersedia di riwayat ini."
+            permission.access == PermissionAccess.SETTINGS -> "Notifikasi Android dinonaktifkan. Pembaruan tetap tersedia di riwayat ini."
+            else -> "Aktifkan pemberitahuan untuk pesanan baru dan perubahan status."
+        }
+        Text(message, color = WashMuted, style = MaterialTheme.typography.bodySmall)
+        when {
+            !profileEnabled -> TextButton(onProfile) { Text("Buka Profil") }
+            permission.access == PermissionAccess.SETTINGS -> TextButton(permission.openSettings, Modifier.testTag("system_notifications_settings")) {
+                Text("Buka Pengaturan")
+            }
+            else -> TextButton(permission.request, Modifier.testTag("system_notifications_request")) { Text("Aktifkan notifikasi") }
+        }
     }
 }

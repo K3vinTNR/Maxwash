@@ -45,6 +45,18 @@ class TomTomClient(private val apiKey: String, private val transport: MapHttpTra
         } catch (_: JSONException) { return null }
     }
 
+    fun reverseGeocode(point: MapPoint): String? {
+        if (!isConfigured) return null
+        val response = transport.get("https://api.tomtom.com/maps/orbis/places/reverseGeocode" +
+            "?position=${point.longitude},${point.latitude}&radiusInMeters=150",
+            headers("application/json") + ("Attributes" to "results.title"))
+        if (response.status != 200) throw IOException("Address service unavailable (${response.status})")
+        return try {
+            JSONObject(response.body.toString(Charsets.UTF_8)).optJSONArray("results")
+                ?.optJSONObject(0)?.optString("title")?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+        } catch (_: JSONException) { null }
+    }
+
     /** Deny unrelated paths/hosts so a key can never follow an arbitrary WebView request. */
     fun tile(url: String): MapHttpResponse? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null

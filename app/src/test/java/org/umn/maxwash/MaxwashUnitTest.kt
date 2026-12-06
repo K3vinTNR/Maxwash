@@ -146,13 +146,19 @@ class MaxwashUnitTest {
         assertEquals(0, draft.quote(null).total)
     }
 
-    @Test fun checkoutRejectsInvalidWeightsAndRequiresAddressOnlyForPickup() {
+    @Test fun checkoutRejectsInvalidWeightsAndRequiresPickupAddress() {
         listOf("", "0", "-1", "101", "NaN", "Infinity", "text").forEach {
             assertNull(it, CheckoutDraft(weightInput = it).weightKg)
         }
         assertFalse(CheckoutDraft(outletId = "outlet").locationReady)
         assertTrue(CheckoutDraft(outletId = "outlet", address = "Jl. Pengujian").locationReady)
-        assertTrue(CheckoutDraft(outletId = "outlet", collection = CollectionMethod.DROP_OFF).locationReady)
-        assertFalse(CheckoutDraft(collection = CollectionMethod.DROP_OFF).locationReady)
+        assertFalse(CheckoutDraft(outletId = "outlet", address = "Jl. Pengujian", collection = CollectionMethod.DROP_OFF).locationReady)
+    }
+
+    @Test fun pickupWindowUsesJakartaDateAtUtcDayBoundary() {
+        val now = java.time.Instant.parse("2026-12-05T17:30:00Z").toEpochMilli()
+        val tomorrow = CheckoutDraft(pickupSlot = "13:00–14:00").pickupWindow(now)
+        assertEquals("2026-12-07T06:00:00Z", java.time.Instant.ofEpochMilli(tomorrow.startsAt).toString())
+        assertEquals("2026-12-07T07:00:00Z", java.time.Instant.ofEpochMilli(tomorrow.endsAt).toString())
     }
 }

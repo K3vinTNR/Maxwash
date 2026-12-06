@@ -25,14 +25,13 @@ import org.umn.maxwash.ui.theme.*
 fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (String) -> Unit,
     onLocation: () -> Unit, feedback: (String) -> Unit) {
     val customer = vm.customer ?: return
-    val active = vm.orders.firstOrNull { !it.isCompleted }
+    val active = vm.orders.firstOrNull { it.isActive }
     val latest = vm.notifications.firstOrNull()
     val monthOrders = vm.monthOrders
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Halo, ${customer.name.substringBefore(" ")} 👋", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("home_greeting"))
-                Pill("★ ${customer.membership} · ${customer.points} Poin")
             }
             FilledTonalIconButton({ navigate("profile") }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White)) {
                 Icon(Icons.Outlined.Person, "Lihat profil pelanggan", tint = WashTeal)
@@ -40,7 +39,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
         }
         if (active != null) WashCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("ORDER #${active.id}", Modifier.weight(1f).testTag("home_order_id"), style = MaterialTheme.typography.titleMedium)
+                Text("ORDER #${active.orderCode}", Modifier.weight(1f).testTag("home_order_id"), style = MaterialTheme.typography.titleMedium)
                 StatusPill(active.status)
             }
             Row(Modifier.fillMaxWidth().background(WashSoftBlue, MaterialTheme.shapes.medium).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -80,7 +79,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 listOf(Triple("Bulan Ini", monthOrders.size.toString(), "Pesanan"),
                     Triple("Total Cucian", String.format(Locale.US, "%.1f", vm.orders.sumOf { it.weightKg }), "Kilogram"),
-                    Triple("Pesanan Aktif", vm.orders.count { !it.isCompleted }.toString(), "Berjalan")).forEach { (label, value, suffix) ->
+                    Triple("Pesanan Aktif", vm.orders.count { it.isActive }.toString(), "Berjalan")).forEach { (label, value, suffix) ->
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(label, style = MaterialTheme.typography.bodySmall, color = WashMuted)
                         Text(value, style = MaterialTheme.typography.headlineSmall, color = WashTeal)
@@ -105,7 +104,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
         if (latest != null) WashCard(Modifier.clickable { vm.markRead(latest.id); onOrder(latest.orderId) }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IconTile(Icons.Outlined.CheckCircle, tint = WashGreen)
-                Column { Text(latest.title, style = MaterialTheme.typography.titleSmall); Text("#${latest.orderId} · ${latest.time}", style = MaterialTheme.typography.bodySmall, color = WashMuted) }
+                Column { Text(latest.title, style = MaterialTheme.typography.titleSmall); Text("#${latest.orderCode} · ${latest.time}", style = MaterialTheme.typography.bodySmall, color = WashMuted) }
             }
         } else Text("Belum ada aktivitas laundry.", color = WashMuted)
     }

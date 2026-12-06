@@ -1,5 +1,7 @@
 package org.umn.maxwash.data
 
+import java.time.Instant
+import java.time.LocalTime
 import kotlin.math.roundToInt
 
 enum class CollectionMethod(val label: String) { PICKUP("Jemput ke Lokasi"), DROP_OFF("Antar Mandiri") }
@@ -20,20 +22,26 @@ data class CheckoutDraft(
     val fragrance: String = "",
     val hypoallergenic: Boolean = false,
     val clothingNotes: String = "",
-    val category: String = "Kiloan",
     val promoCode: String = "",
-    val payment: PaymentMethod = PaymentMethod.QRIS
+    val payment: PaymentMethod = PaymentMethod.QRIS,
+    val pickupPoint: MapPoint? = null,
+    val pickupFromDevice: Boolean = false
 ) {
     val weightKg: Double? get() = weightInput.replace(',', '.').toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 0 && it <= 100 }
-    val locationReady get() = outletId.isNotBlank() && (collection == CollectionMethod.DROP_OFF || address.isNotBlank())
+    val locationReady get() = collection == CollectionMethod.PICKUP && outletId.isNotBlank() && address.isNotBlank()
+
+    fun pickupWindow(now: Long): PickupWindow = pickupWindowFor(pickupDay, pickupSlot, now)
 
     /** Refresh profile defaults while keeping a location edited for this pickup. */
     fun syncProfileLocation(previousAddress: String, previousNotes: String,
-        profileAddress: String, profileNotes: String) = copy(
-        address = if (address.isBlank() || address == previousAddress) profileAddress else address,
-        addressNotes = if (addressNotes == previousNotes) profileNotes else addressNotes
-    )
+        profileAddress: String, profileNotes: String): CheckoutDraft {
+        val nextAddress = if (address.isBlank() || address == previousAddress) profileAddress else address
+        return copy(address = nextAddress,
+            addressNotes = if (addressNotes == previousNotes) profileNotes else addressNotes,
+            pickupPoint = pickupPoint.takeIf { nextAddress == address },
+            pickupFromDevice = pickupFromDevice && nextAddress == address)
+    }
 
     fun quote(service: LaundryService?): CheckoutQuote {
         val subtotal = if (service != null) ((weightKg ?: 0.0) * service.pricePerKg).roundToInt() else 0
@@ -41,6 +49,18 @@ data class CheckoutDraft(
         val discount = if (promoCode.trim().equals("NEWCLEAN5K", true)) minOf(5000, subtotal + detergent) else 0
         return CheckoutQuote(subtotal, detergent, discount)
     }
+}
+
+val PICKUP_SLOTS = listOf("09:00–11:00", "13:00–14:00", "16:00–18:00")
+data class PickupWindow(val startsAt: Long, val endsAt: Long)
+
+internal fun pickupWindowFor(day: Int, slot: String, now: Long): PickupWindow {
+    require(day in 1..2 && slot in PICKUP_SLOTS) { "Jadwal penjemputan tidak tersedia." }
+    val zone = LocalTimeFormat.zone
+    val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(day.toLong())
+    val (start, end) = slot.split("–").map(LocalTime::parse)
+    return PickupWindow(date.atTime(start).atZone(zone).toInstant().toEpochMilli(),
+        date.atTime(end).atZone(zone).toInstant().toEpochMilli())
 }
 
 data class CheckoutQuote(val subtotal: Int, val detergent: Int, val discount: Int) {

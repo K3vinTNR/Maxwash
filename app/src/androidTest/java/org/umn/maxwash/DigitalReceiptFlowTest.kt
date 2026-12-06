@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.umn.maxwash.data.*
 import org.umn.maxwash.data.local.StatusEventEntity
 import java.io.File
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class DigitalReceiptFlowTest {
@@ -49,7 +50,9 @@ class DigitalReceiptFlowTest {
                 val dao = app.database.dao()
                 val old = dao.customerWithOrders(repository.readData().customer!!.id)!!.orders.single { it.order.id == older }.order
                 dao.saveOrders(listOf(old.copy(status = LaundryStatus.COLLECTED.name)))
-                dao.saveHistory(listOf(StatusEventEntity(older, LaundryStatus.COLLECTED.name, System.currentTimeMillis())))
+                val collectedAt = System.currentTimeMillis()
+                dao.saveHistory(listOf(StatusEventEntity(UUID.randomUUID().toString(), older, LaundryStatus.READY.name,
+                    LaundryStatus.COLLECTED.name, collectedAt, old.sync.copy(updatedAt = collectedAt))))
             }
         }
     }).around(compose)
@@ -123,5 +126,45 @@ class DigitalReceiptFlowTest {
         compose.onNodeWithTag("receipt_show_all").performClick()
         await("receipts_list")
         compose.onNodeWithTag("receipt_$latest").assertExists()
+    }
+
+    @Test fun paidOrderCanBeEditedAndCancelledFromDetailsAndReceiptRemainsAvailable() {
+        await("home_greeting")
+        compose.onNodeWithTag("nav_orders").performClick()
+        await("orders_list")
+        compose.onNodeWithTag("orders_list").performScrollToNode(hasTestTag("order_$latest"))
+        compose.onNodeWithTag("order_$latest").performClick()
+        await("detail_edit_order")
+        compose.onNodeWithTag("detail_edit_order").performScrollTo().performClick()
+        await("edit_order_screen")
+        compose.onNodeWithTag("edit_order_address").performTextReplacement("Jalan Merpati No. 8")
+        compose.onNodeWithTag("edit_order_pickup_notes").performScrollTo().performTextReplacement("Pagar hijau")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("edit_order_schedule").performScrollTo().performClick()
+        compose.onNodeWithTag("edit_order_schedule_5").performClick()
+        compose.activityRule.scenario.recreate()
+        await("edit_order_screen")
+        compose.onNodeWithTag("edit_order_address").assertTextContains("Jalan Merpati No. 8")
+        compose.onNodeWithTag("save_order_edit").performClick()
+        await("detail_pickup_address")
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasTestTag("detail_pickup_address") and hasText("Jalan Merpati No. 8"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("detail_pickup_schedule").assertTextContains("16:00–18:00 WIB", substring = true)
+        compose.onNodeWithTag("detail_cancel_order").performScrollTo().performClick()
+        await("confirm_cancel_order")
+        compose.onNodeWithTag("confirm_cancel_order").performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasTestTag("detail_status") and hasText("Pesanan Dibatalkan"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("detail_edit_order").assertDoesNotExist()
+        compose.onNodeWithTag("detail_cancel_order").assertDoesNotExist()
+        compose.onNodeWithTag("detail_receipt").performScrollTo().performClick()
+        await("receipts_list")
+        compose.onNodeWithTag("receipt_$latest").assertExists()
+        compose.onNodeWithTag("receipt_download_$latest").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("Status Pengambilan · Pesanan Dibatalkan").assertExists()
     }
 }

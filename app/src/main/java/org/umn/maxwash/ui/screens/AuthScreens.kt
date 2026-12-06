@@ -14,8 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import org.umn.maxwash.data.FormValidation
 import org.umn.maxwash.ui.MaxwashViewModel
 import org.umn.maxwash.ui.components.*
@@ -31,43 +29,30 @@ private fun AuthIntroduction(title: String, subtitle: String) {
 }
 
 @Composable
-fun LoginScreen(vm: MaxwashViewModel, onSuccess: () -> Unit, onRegister: () -> Unit) {
-    var identifier by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var usePhone by rememberSaveable { mutableStateOf(false) }
+fun LoginScreen(vm: MaxwashViewModel, onRegister: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var touched by rememberSaveable { mutableIntStateOf(0) }
-    var loginError by rememberSaveable { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val identifierError = if (usePhone) FormValidation.phone(identifier) else FormValidation.email(identifier)
+    val auth by vm.authUiState.collectAsState()
+    val busy = auth.busy
+    val emailError = FormValidation.email(email)
     val passwordError = FormValidation.password(password)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         AuthIntroduction("Masuk ke MAXWASH", "Kelola & pantau cucian Anda\nlangsung dari genggaman.")
         WashCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!usePhone, { usePhone = false; identifier = ""; touched = 0; loginError = null }, label = { Text("Email") })
-                FilterChip(usePhone, { usePhone = true; identifier = ""; touched = 0; loginError = null }, label = { Text("Nomor HP") })
-            }
-            WashField(identifier, { identifier = if (usePhone) it.filter { c -> c in '0'..'9' } else it; touched = touched or 1; loginError = null },
-                if (usePhone) "Nomor Handphone" else "Email", "login_identifier",
-                if (usePhone) KeyboardType.Number else KeyboardType.Email,
-                if (touched and 1 != 0) identifierError else null, enabled = !busy)
-            WashField(password, { password = it; touched = touched or 2; loginError = null }, "Password", "login_password", KeyboardType.Password,
+            WashField(email, { email = it; touched = touched or 1; vm.clearAuthNotice() },
+                "Email", "login_identifier", KeyboardType.Email,
+                if (touched and 1 != 0) emailError else null, enabled = !busy)
+            WashField(password, { password = it; touched = touched or 2; vm.clearAuthNotice() }, "Password", "login_password", KeyboardType.Password,
                 if (touched and 2 != 0) passwordError else null, password = true, enabled = !busy)
-            if (loginError != null) Text(loginError!!, color = WashError, modifier = Modifier.testTag("login_error"), style = MaterialTheme.typography.bodySmall)
-            PrimaryButton(if (busy) "Memeriksa akun…" else "Masuk Sekarang →", {
-                busy = true
-                scope.launch(Dispatchers.Main.immediate) {
-                    if (vm.login(identifier, password)) onSuccess() else loginError = vm.errorMessage
-                    busy = false
-                }
-            }, Modifier.testTag("login_submit"), identifierError == null && passwordError == null && !busy)
-            Text("Akses akun pelanggan di perangkat ini", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+            auth.error?.let { Text(it, color = WashError, modifier = Modifier.testTag("login_error"), style = MaterialTheme.typography.bodySmall) }
+            PrimaryButton(if (busy) "Memeriksa akun…" else "Masuk Sekarang →", { vm.login(email, password) },
+                Modifier.testTag("login_submit"), emailError == null && passwordError == null && !busy)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Text("Belum memiliki akun?", style = MaterialTheme.typography.bodySmall)
-            TextButton(onRegister, modifier = Modifier.testTag("open_register")) { Text("Daftar Akun Baru") }
+            TextButton(onRegister, modifier = Modifier.testTag("open_register"), enabled = !busy) { Text("Daftar Akun Baru") }
         }
         Text("Laundry lebih bersih, hemat air, dan higienis.", Modifier.fillMaxWidth(), color = WashMuted,
             style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
@@ -75,23 +60,32 @@ fun LoginScreen(vm: MaxwashViewModel, onSuccess: () -> Unit, onRegister: () -> U
 }
 
 @Composable
-fun RegisterScreen(vm: MaxwashViewModel, onSuccess: () -> Unit, onBack: () -> Unit) {
+fun RegisterScreen(vm: MaxwashViewModel, onBack: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var confirm by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
     var touched by rememberSaveable { mutableIntStateOf(0) }
     var numericError by rememberSaveable { mutableStateOf<String?>(null) }
-    var registrationError by rememberSaveable { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val auth by vm.authUiState.collectAsState()
+    val busy = auth.busy
     fun error(bit: Int, value: String?) = if (touched and bit != 0) value else null
     val valid = FormValidation.registration(name, phone, email, password, confirm) && numericError == null
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        TextButton(onBack, Modifier.testTag("register_back")) { Text("← Kembali ke Login") }
+        TextButton(onBack, Modifier.testTag("register_back"), enabled = !busy) { Text("← Kembali ke Login") }
         AuthIntroduction("Daftar Akun MAXWASH", "Satu akun untuk semua informasi cucian Anda.")
+        val confirmationEmail = auth.confirmationEmail
+        if (confirmationEmail != null) {
+            WashCard {
+                Text("Periksa email Anda", style = MaterialTheme.typography.titleMedium)
+                Text("Jika pendaftaran berhasil, tautan konfirmasi dikirim ke $confirmationEmail. Buka tautan itu, lalu masuk di MAXWASH.",
+                    modifier = Modifier.testTag("register_check_email"))
+                TextButton(onBack) { Text("Ke halaman masuk") }
+            }
+            return@Column
+        }
         WashCard {
             WashField(name, { name = it; touched = touched or 1 }, "Nama Lengkap", "register_name", error = error(1, FormValidation.name(name)), enabled = !busy)
             WashField(phone, {
@@ -103,17 +97,13 @@ fun RegisterScreen(vm: MaxwashViewModel, onSuccess: () -> Unit, onBack: () -> Un
                 error(8, FormValidation.password(password)), password = true, enabled = !busy)
             WashField(confirm, { confirm = it; touched = touched or 16 }, "Konfirmasi Password", "register_confirm", KeyboardType.Password,
                 error(16, FormValidation.confirmation(confirm, password)), password = true, enabled = !busy)
-            PrimaryButton(if (busy) "Membuat akun…" else "Daftar Sekarang →", {
-                busy = true
-                scope.launch(Dispatchers.Main.immediate) {
-                    if (vm.register(name, phone, email, password, confirm)) onSuccess() else registrationError = vm.errorMessage
-                    busy = false
-                }
-            }, Modifier.testTag("register_submit"), enabled = valid && !busy)
-            registrationError?.let { Text(it, color = WashError, modifier = Modifier.testTag("register_error")) }
+            PrimaryButton(if (busy) "Membuat akun…" else "Daftar Sekarang →",
+                { vm.register(name, phone, email, password, confirm) },
+                Modifier.testTag("register_submit"), enabled = valid && !busy)
+            auth.error?.let { Text(it, color = WashError, modifier = Modifier.testTag("register_error")) }
             Text("Password minimal 8 karakter. Nomor HP menggunakan awalan 08 atau 62.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
         }
-        Text("Akun dan data laundry tersimpan di perangkat ini.", Modifier.fillMaxWidth(),
+        Text("Gunakan email yang dapat Anda akses untuk mengonfirmasi akun.", Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodySmall, color = WashMuted, textAlign = TextAlign.Center)
     }
 }

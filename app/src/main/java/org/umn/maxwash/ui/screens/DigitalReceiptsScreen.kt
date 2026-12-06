@@ -132,7 +132,7 @@ private fun DigitalReceiptCard(receipt: DigitalReceipt, order: LaundryOrder, can
                         Text(receipt.customerPhone, style = MaterialTheme.typography.bodySmall, color = WashMuted)
                         Text(receipt.customerEmail, style = MaterialTheme.typography.bodySmall, color = WashMuted)
                     }
-                    ReceiptField("No. Pesanan", receipt.orderId, Modifier.weight(1f))
+                    ReceiptField("No. Pesanan", order.orderCode, Modifier.weight(1f))
                 }
                 if (receipt.customerAddress.isNotBlank()) ReceiptField("Alamat Pelanggan", receipt.customerAddress)
             }

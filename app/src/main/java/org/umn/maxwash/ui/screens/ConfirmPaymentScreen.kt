@@ -35,7 +35,7 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth().background(WashSoftBlue, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("●  KONFIRMASI PEMBAYARAN", color = WashGreen, style = MaterialTheme.typography.labelSmall)
+                Text("SIMULASI PEMBAYARAN", color = WashGreen, style = MaterialTheme.typography.labelSmall)
                 Icon(Icons.Outlined.Lock, null, Modifier.size(15.dp), tint = WashMuted)
             }
             CheckoutCard {
@@ -87,9 +87,8 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(method.label, style = MaterialTheme.typography.titleSmall)
                             Text(when (method) {
-                                PaymentMethod.QRIS -> "BCA, GoPay, OVO, DANA, ShopeePay & mobile banking"
-                                PaymentMethod.VIRTUAL_ACCOUNT -> "BCA, Mandiri, BRI, BNI"
-                                PaymentMethod.AT_OUTLET -> "Tunai atau EDC saat pakaian bersih diambil"
+                                PaymentMethod.QRIS, PaymentMethod.VIRTUAL_ACCOUNT -> "Pembayaran dicatat lunas dalam simulasi."
+                                PaymentMethod.AT_OUTLET -> "Pesanan dicatat dengan status belum lunas."
                             }, style = MaterialTheme.typography.bodySmall, color = WashMuted)
                         }
                         Icon(when (method) { PaymentMethod.QRIS -> Icons.Outlined.QrCodeScanner
@@ -119,7 +118,7 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.VerifiedUser, null, Modifier.size(17.dp), tint = WashGreen)
                 Spacer(Modifier.width(6.dp))
-                Text("Periksa rincian layanan sebelum melanjutkan", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                Text("Mode simulasi. Tidak ada dana yang ditagih.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
             }
         }
         CheckoutFooter {

@@ -21,7 +21,7 @@
 
 MAXWASH adalah aplikasi Android untuk pelanggan laundry yang membantu pengguna memilih layanan, membuat pesanan, dan memantau proses pencucian dalam satu aplikasi. Pengguna dapat mengatur penjemputan ke lokasi, melihat rincian biaya, serta melacak pesanan dari Beranda.
 
-Aplikasi ini dikembangkan sebagai prototipe untuk mata kuliah IF570L. Data akun dan pesanan disimpan secara lokal di perangkat menggunakan Room, sedangkan pembayaran disimulasikan untuk memperlihatkan alur pemesanan.
+Aplikasi ini dikembangkan untuk mata kuliah IF570L. Akun pelanggan menggunakan Supabase Auth, sementara profil dan pesanan dibaca dari Room. Pembayaran disimulasikan untuk memperlihatkan alur pemesanan.
 
 ### 🎯 Tujuan aplikasi
 
@@ -35,17 +35,19 @@ MAXWASH memudahkan pelanggan mengelola kebutuhan laundry tanpa harus mencatat pe
 
 | Fitur | Yang dapat dilakukan pelanggan |
 | --- | --- |
-| 🔐 **Registrasi & Login** | Membuat akun dan masuk menggunakan email atau nomor handphone. |
+| 🔐 **Registrasi & Login** | Membuat akun dan masuk dengan email serta kata sandi. |
 | 🏠 **Beranda** | Melihat pesanan aktif, estimasi selesai, statistik cucian, promo, dan aktivitas terakhir. |
 | 🚚 **Pemesanan Laundry** | Mengatur penjemputan ke lokasi, outlet, jadwal, layanan, parfum, tambahan, catatan, dan estimasi berat. |
 | 💳 **Konfirmasi Pembayaran** | Memeriksa tagihan, menggunakan kode promo, dan memilih QRIS, virtual account, atau bayar di outlet. |
 | 🧾 **Nota Digital** | Melihat nota transaksi lunas, menggulir nota sebelumnya, dan menyimpan nota sebagai PDF melalui pemilih folder Android. |
 | 📍 **Order Tracking** | Melihat nomor pesanan, layanan, berat, biaya, outlet, estimasi pengambilan, dan tahapan pengerjaan. |
 | 📋 **Pesanan & Riwayat** | Mencari pesanan dan menyaring pesanan aktif atau selesai. |
-| 🔔 **Notifikasi** | Membaca informasi pesanan dan menandainya sebagai sudah dibaca. |
+| 🧑‍💼 **Panel Operator** | Akun Operator membaca antrean operasional dan memajukan status satu tahap setelah mengonfirmasi tindakan. |
+| ✏️ **Edit dan Batal** | Mengubah alamat, jadwal, dan catatan penjemputan atau membatalkan pesanan sebelum dijemput, termasuk saat offline. |
+| 🔔 **Notifikasi** | Membaca pembaruan di riwayat aplikasi dan membuka Detail Pesanan dari notifikasi Android. |
 | 👤 **Profil Pelanggan** | Mengatur data diri, alamat, parfum favorit, catatan khusus, preferensi notifikasi, dan outlet langganan. |
 | 🏪 **Lokasi Outlet** | Melihat alamat dan jam operasional serta membuka petunjuk arah. |
-| 🗺️ **Peta Penjemputan** | Melihat peta interaktif dan perkiraan lokasi alamat atau outlet melalui TomTom. |
+| 🗺️ **Peta Penjemputan** | Melihat peta TomTom, mengisi titik dengan lokasi perangkat sekali ambil, atau mengetik alamat manual. |
 
 <a id="tampilan"></a>
 
@@ -119,14 +121,35 @@ Pesanan baru dimulai pada tahap **Pesanan Diterima**. Pelanggan dapat melihat st
 | Jetpack Compose dan Material 3 | Tampilan dan komponen antarmuka |
 | Navigation Compose | Navigasi antarhalaman |
 | ViewModel, Flow, dan coroutine | Pengelolaan data dan state aplikasi |
-| Room / SQLite | Penyimpanan lokal akun, profil, pesanan, dan notifikasi |
+| Room / SQLite | Cache profil dan sumber data pesanan, nota, serta notifikasi |
+| Supabase Auth, Ktor, dan DataStore | Registrasi, login, dan penyimpanan sesi terenkripsi di perangkat |
+| WorkManager dan Supabase REST | Sinkronisasi antrean lokal, katalog, serta pembaruan pesanan |
 | TomTom dan Leaflet | Peta interaktif dan pencarian lokasi alamat |
 
 ## 💾 Penyimpanan data dan cakupan prototipe
 
-Akun, profil, pesanan, notifikasi, dan sesi login tetap tersimpan ketika aplikasi ditutup dan dibuka kembali. Logout mengakhiri sesi tanpa menghapus akun atau pesanan. Setiap akun memiliki daftar pesanannya sendiri.
+Sesi dan data Room tersedia saat aplikasi dibuka kembali, termasuk ketika perangkat offline. Logout mengakhiri sesi dan menutup akses ke data lokal sampai pelanggan masuk lagi. Setiap akun Supabase memiliki daftar pesanannya sendiri.
 
-Pembayaran belum terhubung ke payment gateway dan tidak melakukan penagihan nyata. Pesanan disimpan di perangkat dan belum dikirim ke sistem operasional outlet. Status laundry tidak berubah otomatis, serta belum tersedia sinkronisasi data antarperangkat atau push notification.
+Pembayaran tetap berupa simulasi. Pesanan, perubahan profil, dan status baca notifikasi masuk antrean Room dan tersinkron otomatis ke Supabase. Perubahan status dari dashboard masuk lewat pull dan muncul pada tracking serta riwayat notifikasi. Indikator di bagian atas layar menunjukkan status koneksi dan antrean.
+
+Buka **Detail Pesanan → Edit Pesanan** untuk mengubah alamat, jadwal, atau catatan. Pilih **Batalkan Pesanan** dan konfirmasi untuk membatalkan penjemputan. Riwayat menyimpan pesanan dengan label **Dibatalkan** dan nota yang telah terbit tetap bisa disimpan sebagai PDF. Jika penjemputan sudah tercatat di server saat perangkat offline, aplikasi memulihkan pesanan dari server dan menampilkan alasan penolakan.
+
+### Panel Operator
+
+Akun yang diberi peran **Operator** di Supabase langsung membuka antrean operasional setelah masuk. Cari pesanan berdasarkan nomornya dan konfirmasi sebelum memajukan status. Langkah pertama mencatat penjemputan sekaligus memulai proses. Server mencatat pelaksana di riwayat status dan membuat notifikasi pelanggan. Saat offline, antrean yang sudah dimuat tetap bisa dilihat dan perubahan status tersedia kembali saat tersambung. [Setup akun dan verifikasi Operator](supabase/README.md#panel-operator)
+
+### Uji lokasi dan notifikasi Android
+
+1. Di **Penjemputan**, pilih **Gunakan lokasi saya**. Tolak izin dan pastikan **Ubah** tetap membuka input alamat manual. Jika Android berhenti menawarkan dialog izin setelah penolakan berulang, pilih **Buka pengaturan izin lokasi**. Setelah mengizinkan, kembali dan tekan **Gunakan lokasi saya** lagi.
+2. Uji lokasi presisi, lokasi perkiraan, serta layanan lokasi yang dimatikan. Saat offline, titik perangkat yang berhasil ditemukan bisa dipasangkan dengan alamat teks yang diketik pelanggan. Alamat tetap wajib sebelum checkout.
+3. Di **Notifikasi**, pilih **Aktifkan notifikasi**. Uji penolakan di Android 13+, lalu aktifkan lewat dialog atau Pengaturan. Preferensi pemberitahuan di Profil juga perlu aktif untuk notifikasi Android. Riwayat tetap menampilkan pembaruan ketika izin atau preferensi dimatikan.
+4. Selesaikan checkout dan ketuk notifikasi di panel Android. Detail Pesanan yang sesuai terbuka. Buka aplikasi lagi dan pastikan sinkronisasi pembaruan status dari dashboard memunculkan notifikasi baru tanpa menduplikasi notifikasi checkout. [Panduan verifikasi Supabase](supabase/README.md#verifikasi-sinkronisasi)
+
+### Dampak fitur native
+
+- Lokasi presisi dapat menyalakan GNSS dan menghabiskan lebih banyak daya, terutama di dalam ruangan. MAXWASH mengambil titik hanya saat diminta, membatasi pencarian hingga 12 detik, dan menghentikannya ketika layar ditinggalkan. Lokasi perkiraan memakai prioritas daya seimbang. Pencarian alamat TomTom memerlukan internet, sehingga pelanggan tetap bisa memasangkan titik dengan alamat manual.
+- Notifikasi status mengikuti pull WorkManager. Jadwal Android, koneksi, dan mode hemat daya dapat menunda pembaruan. Kanal pesanan dan preferensi pelanggan membatasi gangguan. Notifikasi yang diizinkan berlaku untuk pembaruan berikutnya, sementara riwayat tetap menyimpan pembaruan sebelumnya.
+- Ekspor PDF memakai CPU dan I/O saat diminta. Pembuatan dokumen berjalan di luar thread UI dan pemilih dokumen Android memberi pelanggan kendali atas tujuan penyimpanan.
 
 Fitur utama yang memakai data lokal dapat digunakan tanpa internet. Peta penjemputan dan pencarian alamat membutuhkan koneksi internet serta API key TomTom. Menghapus data aplikasi atau melakukan uninstall akan menghapus data lokal.
 
@@ -139,7 +162,14 @@ Fitur utama yang memakai data lokal dapat digunakan tanpa internet. Peta penjemp
 3. Tunggu sinkronisasi Gradle selesai.
 4. Untuk menggunakan peta, tambahkan `TOMTOM_API_KEY=API_KEY_ANDA` ke `local.properties`. Key memerlukan akses TomTom Orbis Map Display dan Geocoding.
 5. Jalankan aplikasi pada emulator atau perangkat Android dengan API level 27 atau lebih baru.
-6. Buat akun melalui Registrasi untuk mulai menggunakan aplikasi.
+6. Siapkan Supabase dan tambahkan konfigurasi di `local.properties` mengikuti [panduan backend](supabase/README.md). Daftar menggunakan email aktif dan konfirmasi lewat email jika pengaturan project memerlukannya.
+
+## Bahan UAS
+
+- [Checklist QA dan submission](docs/uas/checklist-submission.md)
+- [Skrip demo teknis](docs/uas/skrip-demo.md)
+- [Storyboard showcase](docs/uas/storyboard-showcase.md)
+- [Draf isi dokumen HKI](docs/uas/draf-hki.md)
 
 ---
 

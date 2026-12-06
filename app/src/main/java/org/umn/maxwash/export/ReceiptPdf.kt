@@ -33,7 +33,7 @@ object ReceiptPdf {
             writer.pair("No. Nota", receipt.number)
             writer.pair("Status Pembayaran", "LUNAS")
             writer.pair("Waktu Transaksi", LocalTimeFormat.display(requireNotNull(receipt.paidAt), true).replace('·', '-'))
-            writer.pair("No. Pesanan", receipt.orderId)
+            writer.pair("No. Pesanan", order.orderCode)
             writer.pair("Waktu Pesanan", LocalTimeFormat.display(receipt.orderedAt, true).replace('·', '-'))
             writer.gap(8f)
             writer.paragraph("PELANGGAN", 10f, GRAY, bold = true)

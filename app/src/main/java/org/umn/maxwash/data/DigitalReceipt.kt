@@ -35,9 +35,14 @@ data class DigitalReceipt(
 fun receiptWeight(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros()
     .toPlainString().replace('.', ',') + " kg"
 
-val LaundryOrder.collectionTitle: String get() = if (isCompleted) "Sudah Diambil" else "Belum Diambil"
+val LaundryOrder.collectionTitle: String get() = when {
+    isCancelled -> "Pesanan Dibatalkan"
+    isCompleted -> "Sudah Diambil"
+    else -> "Belum Diambil"
+}
 
 val LaundryOrder.collectionMessage: String get() = when {
+    isCancelled -> "Penjemputan dibatalkan. Nota mencatat transaksi saat pesanan dibuat."
     isCompleted -> history.find { it.status == LaundryStatus.COLLECTED }?.let { "Diambil pada ${it.time}." }
         ?: "Cucian telah diserahkan kepada pelanggan."
     status == LaundryStatus.READY -> "Cucian sudah siap diambil di outlet."

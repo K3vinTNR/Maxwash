@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="768" android:viewportHeight="768">
+    <!-- The launcher supplies the tint. Transparent cutouts keep the controls and waves visible. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M265,217 H503 Q523,217 523,237 V277 H245 V237 Q245,217 265,217 Z
+            M269,248 a12,12 0,1 0,24 0 a12,12 0,1 0,-24 0
+            M306,248 a12,12 0,1 0,24 0 a12,12 0,1 0,-24 0
+            M342,248 a8,8 0,1 0,16 0 a8,8 0,1 0,-16 0
+            M435,234 H493 Q500,234 500,241 V256 Q500,263 493,263 H435 Q428,263 428,256 V241 Q428,234 435,234 Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M245,289 H523 V531 Q523,551 503,551 H265 Q245,551 245,531 Z
+            M279,413 a105,105 0,1 0,210 0 a105,105 0,1 0,-210 0
+            M480,299 Q484,317 500,320 Q484,324 480,342 Q476,324 460,320 Q476,317 480,299 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:fillColor="#00000000"
+        android:pathData="M298,413 a86,86 0,1 0,172 0 a86,86 0,1 0,-172 0" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M320,425 C363,392 387,466 447,426 C432,493 335,494 320,425 Z
+            M406,394 a10,10 0,1 0,20 0 a10,10 0,1 0,-20 0
+            M375,378 a7,7 0,1 0,14 0 a7,7 0,1 0,-14 0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="11" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M336,391 Q347,365 374,359" />
+</vector>

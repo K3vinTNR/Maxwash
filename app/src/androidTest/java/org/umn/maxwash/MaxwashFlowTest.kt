@@ -68,9 +68,8 @@ class MaxwashFlowTest {
     private fun awaitLogin() = awaitTag("login_submit")
     private fun login() {
         awaitLogin()
-        input("login_identifier", "customer@example.com")
-        input("login_password", "CustomerPass123")
-        closeSoftKeyboard()
+        compose.onNodeWithTag("login_identifier").performTextReplacement("customer@example.com")
+        compose.onNodeWithTag("login_password").performTextReplacement("CustomerPass123")
         compose.onNodeWithTag("login_submit").performScrollTo().performClick()
         awaitTag("home_greeting")
         compose.onNodeWithTag("home_greeting").assertIsDisplayed()
@@ -92,6 +91,19 @@ class MaxwashFlowTest {
         compose.waitForIdle()
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
     }
+    @Test fun reopeningAfterLoginKeepsTheCurrentScreen() {
+        awaitLogin()
+        compose.onNodeWithTag("login_identifier").performTextReplacement("customer@example.com")
+        compose.onNodeWithTag("login_password").performTextReplacement("CustomerPass123")
+        compose.onNodeWithTag("login_submit").performScrollTo().performClick()
+        awaitTag("home_greeting")
+        compose.onNodeWithTag("header_profile").performClick()
+        awaitTag("edit_profile")
+        compose.activityRule.scenario.recreate()
+        awaitTag("edit_profile")
+        compose.onNodeWithTag("login_submit").assertDoesNotExist()
+    }
+
     @Test fun loginHasNoDemoEntry() {
         awaitLogin()
         compose.onNodeWithText("Coba akun demo").assertDoesNotExist()
@@ -103,6 +115,9 @@ class MaxwashFlowTest {
     @Test fun orderIdFilterAndBackNavigation() {
         awaitLogin(); capture("login"); login(); capture("home")
         compose.onNodeWithTag("nav_orders").performClick(); capture("my-orders")
+        compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderCode")
+        compose.onNodeWithTag("switch_order").assertDoesNotExist()
+        compose.onNodeWithTag("nav_history").performClick()
         compose.onNodeWithTag("order_$activeOrderId").performClick()
         compose.onNodeWithTag("detail_id").assertTextEquals("#$activeOrderCode")
         compose.onNodeWithTag("detail_status").assertTextEquals("Sedang Diproses"); capture("order-details")
@@ -198,7 +213,7 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("notifications_empty").assertExists()
     }
     @Test fun stateSurvivesActivityRecreationAndEmptySearch() {
-        login(); compose.onNodeWithTag("nav_orders").performClick()
+        login(); compose.onNodeWithTag("nav_history").performClick()
         compose.onNodeWithTag("filter_COMPLETED").performClick()
         compose.activityRule.scenario.recreate(); compose.waitForIdle()
         compose.onNodeWithTag("order_$completedOrderId").assertExists()
@@ -242,7 +257,7 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("back").performClick()
         compose.onNodeWithTag("nav_orders").performClick()
         compose.onNodeWithTag("order_$activeOrderId").assertDoesNotExist()
-        compose.onNodeWithText("Rp 17.500").assertExists()
+        compose.onNodeWithTag("detail_total").assertTextEquals("Rp 17.500")
     }
 
     @Test fun pickupUsesNewProfileAddressAndNotesWithoutRestarting() {

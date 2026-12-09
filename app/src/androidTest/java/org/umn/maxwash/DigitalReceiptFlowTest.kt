@@ -100,7 +100,7 @@ class DigitalReceiptFlowTest {
         await("receipts_list")
         compose.onNodeWithTag("back").performClick()
         await("home_greeting")
-        compose.onNodeWithTag("nav_orders").performClick()
+        compose.onNodeWithTag("nav_history").performClick()
         await("orders_list")
         compose.onNodeWithTag("orders_list").performScrollToNode(hasTestTag("order_$latest"))
         compose.onNodeWithTag("order_receipt_$latest").performClick()
@@ -110,7 +110,7 @@ class DigitalReceiptFlowTest {
 
     @Test fun pendingAndLegacyOrdersNeverDisplayPaidReceiptsOrDownloadButtons() {
         await("home_greeting")
-        compose.onNodeWithTag("nav_orders").performClick()
+        compose.onNodeWithTag("nav_history").performClick()
         await("orders_list")
         compose.onNodeWithTag("orders_list").performScrollToNode(hasTestTag("order_$pending"))
         compose.onNodeWithTag("order_receipt_$pending").performClick()
@@ -130,7 +130,7 @@ class DigitalReceiptFlowTest {
 
     @Test fun paidOrderCanBeEditedAndCancelledFromDetailsAndReceiptRemainsAvailable() {
         await("home_greeting")
-        compose.onNodeWithTag("nav_orders").performClick()
+        compose.onNodeWithTag("nav_history").performClick()
         await("orders_list")
         compose.onNodeWithTag("orders_list").performScrollToNode(hasTestTag("order_$latest"))
         compose.onNodeWithTag("order_$latest").performClick()

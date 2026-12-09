@@ -1,12 +1,17 @@
 package org.umn.maxwash.ui
 
+import android.os.Build
+import android.view.ViewTreeObserver
+import android.widget.ImageView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
@@ -14,7 +19,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import org.umn.maxwash.ui.components.*
@@ -23,9 +27,42 @@ import org.umn.maxwash.ui.theme.*
 import org.umn.maxwash.data.AccountRole
 import org.umn.maxwash.data.CheckoutDraft
 import org.umn.maxwash.nativefeatures.OrderNotificationLink
+import org.umn.maxwash.R
 
 @Composable
-fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "splash",
+private fun LaunchLogo() {
+    val view = LocalView.current
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Keep Android's launch icon until the first screen is ready. For slow restores,
+        // release the system window and let the app draw its own logo.
+        DisposableEffect(view) {
+            val hold = ViewTreeObserver.OnPreDrawListener { false }
+            view.viewTreeObserver.addOnPreDrawListener(hold)
+            val release = Runnable {
+                view.viewTreeObserver.removeOnPreDrawListener(hold)
+                view.invalidate()
+            }
+            view.postDelayed(release, 1_000L)
+            onDispose {
+                view.removeCallbacks(release)
+                release.run()
+            }
+        }
+    }
+    Surface(Modifier.fillMaxSize(), color = WashBackground) {
+        Box(contentAlignment = Alignment.Center) {
+            AndroidView(factory = { context ->
+                ImageView(context).apply {
+                    setImageResource(R.mipmap.ic_launcher)
+                    contentDescription = context.getString(R.string.app_name)
+                }
+            }, modifier = Modifier.size(192.dp))
+        }
+    }
+}
+
+@Composable
+fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
     orderLink: OrderNotificationLink? = null, onOrderLinkConsumed: (OrderNotificationLink) -> Unit = {}) {
     val nav = rememberNavController()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -33,28 +70,33 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
     val roomLoad by vm.roomLoadState.collectAsStateWithLifecycle()
     val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
     val editState by vm.orderEditUiState.collectAsStateWithLifecycle()
-    if (roomLoad != RoomLoadState.READY) {
+    val cancelState by vm.orderCancelUiState.collectAsStateWithLifecycle()
+    LaunchedEffect(cancelState?.saved) {
+        if (cancelState?.saved == true) vm.dismissOrderCancellation()
+    }
+    if (roomLoad == RoomLoadState.LOADING) {
+        LaunchLogo()
+        return
+    }
+    if (roomLoad == RoomLoadState.FAILED) {
         Surface(Modifier.fillMaxSize(), color = WashBackground) {
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
             ) {
-                if (roomLoad == RoomLoadState.LOADING) {
-                    CircularProgressIndicator()
-                    Text("Memuat data perangkat…")
-                } else {
-                    Text("Data perangkat gagal dimuat.", color = WashError)
-                    TextButton(vm::retryLoading) { Text("Coba lagi") }
-                }
+                Text("Data belum bisa dibuka.", color = WashError)
+                TextButton(vm::retryLoading) { Text("Coba lagi") }
             }
         }
         return
     }
-    val route = entry?.destination?.route ?: startDestination
-    val auth = route in listOf("splash", "login", "register")
     val operator = vm.customer?.role == AccountRole.OPERATOR
     val landing = if (operator) "operator" else "home"
+    // Keep the graph stable across sign-in, sign-out and activity recreation.
+    val startDestination = rememberSaveable { if (vm.signedIn) landing else "login" }
+    val route = entry?.destination?.route ?: startDestination
+    val auth = route == "login" || route == "register"
     val operatorRoute = route == "operator" || route.startsWith("operator/")
     val hidesNavigation = route in listOf("rates", "pickup", "choose_service", "confirm_payment", "orders/{orderId}/edit")
     val snackbar = remember { SnackbarHostState() }
@@ -66,6 +108,10 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
             launchSingleTop = true
             restoreState = true
         }
+        // A tab tap should show tracking or history even if a nested detail was saved.
+        if (destination in listOf("orders", "history") && nav.currentDestination?.route != destination) {
+            nav.popBackStack(destination, inclusive = false)
+        }
     }
     fun enterHome() { nav.navigate(landing) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true } }
     fun logout() { scope.launch(Dispatchers.Main.immediate) {
@@ -73,7 +119,17 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
     } }
     fun details(id: String) { nav.navigate("orders/$id") }
     fun receipt(id: String) { nav.navigate("receipts/$id") { launchSingleTop = true } }
-    LaunchedEffect(route, vm.signedIn, operator) {
+    fun orderLocation(outletId: String) {
+        vm.selectOutlet(outletId)
+        nav.navigate("location")
+    }
+    fun editOrder(id: String) {
+        vm.openOrderEditor(id, reset = true)
+        nav.navigate("orders/$id/edit")
+    }
+    LaunchedEffect(entry, vm.signedIn, operator) {
+        // Wait for Navigation to restore the actual screen before redirecting.
+        if (entry == null) return@LaunchedEffect
         if (!auth && !vm.signedIn) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
         else if (route in listOf("login", "register") && vm.signedIn) enterHome()
         else if (!auth && vm.signedIn && operatorRoute != operator) enterHome()
@@ -146,7 +202,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                             { if (!vm.isSubmittingCheckout) nav.popBackStack() },
                             { if (!vm.isSubmittingCheckout) topNavigate("profile") })
                         else if (!auth) WashHeader(when (route) {
-                            "home" -> "HOME"; "orders" -> "PESANAN SAYA"; "history" -> "RIWAYAT PESANAN"
+                            "home" -> "HOME"; "orders" -> "LACAK PESANAN"; "history" -> "RIWAYAT PESANAN"
                             "operator" -> "OPERATOR"; "operator/profile" -> "PROFIL OPERATOR"
                             "operator/location" -> "LOKASI LAUNDRY"
                             "profile" -> "PROFIL PELANGGAN"; "location" -> "LOKASI LAUNDRY"
@@ -154,7 +210,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                             "pickup" -> "PENJEMPUTAN"
                             "orders/{orderId}/edit" -> "EDIT PESANAN"
                             "receipts", "receipts/{orderId}" -> "NOTA DIGITAL"
-                            "notifications" -> "NOTIFIKASI"; else -> "ORDER TRACKING"
+                            "notifications" -> "NOTIFIKASI"; else -> "LACAK PESANAN"
                         }, vm.unreadCount,
                             if (operator) null else ({ nav.navigate("notifications") { launchSingleTop = true } }),
                             { topNavigate(if (operator) "operator/profile" else "profile") },
@@ -165,19 +221,13 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                     }
                 },
                 bottomBar = { if (!auth && !hidesNavigation && !operator && !operatorRoute) WashBottomBar(when (route) {
-                    "orders/{orderId}", "receipts/{orderId}" -> "orders"
+                    "orders/{orderId}", "receipts/{orderId}" ->
+                        if (nav.previousBackStackEntry?.destination?.route == "history") "history" else "orders"
                     "receipts" -> "home"
                     else -> route
                 }, ::topNavigate) },
                 snackbarHost = { SnackbarHost(snackbar) }) { padding ->
                 NavHost(nav, startDestination, modifier = Modifier.padding(padding).imePadding()) {
-                    composable("splash") {
-                        LaunchedEffect(landing) { delay(500); nav.navigate(if (vm.signedIn) landing else "login") { popUpTo("splash") { inclusive = true } } }
-                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            WashLogo(72); Spacer(Modifier.height(16.dp)); Text("MAXWASH", style = MaterialTheme.typography.headlineLarge)
-                            Text("Laundry Pintar & Praktis", color = WashMuted)
-                        }
-                    }
                     composable("login") { LoginScreen(vm, { vm.clearAuthNotice(); nav.navigate("register") }) }
                     composable("register") { RegisterScreen(vm, { vm.clearAuthNotice(); nav.popBackStack() }) }
                     composable("home") { HomeScreen(vm, ::details, ::topNavigate) { nav.navigate("location") } }
@@ -223,27 +273,13 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                             vm.outlet(checkoutDraft.outletId), { checkoutDraft = it }, vm.isSubmittingCheckout,
                             { vm.submitCheckout(checkoutDraft) })
                     }
-                    composable("orders") { OrdersScreen(vm, ::details, ::receipt, { nav.navigate("pickup") }) }
-                    composable("history") { OrdersScreen(vm, ::details, ::receipt, { nav.navigate("pickup") }) }
+                    composable("orders") {
+                        OrderTrackingScreen(vm, null, { nav.navigate("pickup") }, ::orderLocation, ::receipt, ::editOrder)
+                    }
+                    composable("history") { OrderHistoryScreen(vm, ::details, ::receipt, { nav.navigate("pickup") }) }
                     composable("orders/{orderId}", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
-                        val id = backStack.arguments?.getString("orderId")
-                        val order = vm.order(id)
-                        val cancelState by vm.orderCancelUiState.collectAsState()
-                        val cancellation = cancelState?.takeIf { it.orderId == id }
-                        LaunchedEffect(cancellation?.saved) {
-                            if (cancellation?.saved == true) vm.dismissOrderCancellation()
-                        }
-                        OrderDetailsScreen(order, order?.let { vm.outlet(it.outletId) }, cancellation,
-                            onLocation = {
-                                order?.let { vm.selectOutlet(it.outletId) }
-                                nav.navigate("location")
-                            }, onReceipt = ::receipt, onEdit = {
-                                order?.let {
-                                    vm.openOrderEditor(it.id, reset = true)
-                                    nav.navigate("orders/${it.id}/edit")
-                                }
-                            }, onCancel = { order?.let { vm.requestOrderCancellation(it.id) } },
-                            onConfirmCancel = vm::confirmOrderCancellation, onDismissCancel = vm::dismissOrderCancellation)
+                        OrderTrackingScreen(vm, backStack.arguments?.getString("orderId").orEmpty(),
+                            { nav.navigate("pickup") }, ::orderLocation, ::receipt, ::editOrder)
                     }
                     composable("orders/{orderId}/edit", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
                         val id = backStack.arguments?.getString("orderId")

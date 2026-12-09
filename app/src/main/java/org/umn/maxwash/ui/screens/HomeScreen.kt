@@ -66,7 +66,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Menu Utama", style = MaterialTheme.typography.titleSmall)
-            TextButton({ navigate("orders") }) { Text("Semua Pesanan") }
+            TextButton({ navigate("history") }) { Text("Semua Pesanan") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf(Triple("Layanan", Icons.Outlined.LocalLaundryService, { navigate("pickup") }),

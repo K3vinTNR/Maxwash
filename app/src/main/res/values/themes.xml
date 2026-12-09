@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Maxwash" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Maxwash" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F8F9FF</item>
+        <item name="android:windowSplashScreenBackground">#F8F9FF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
 </resources>

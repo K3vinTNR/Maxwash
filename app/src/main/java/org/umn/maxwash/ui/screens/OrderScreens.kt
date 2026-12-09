@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -26,7 +27,7 @@ import org.umn.maxwash.ui.components.*
 import org.umn.maxwash.ui.theme.*
 
 @Composable
-fun OrdersScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onReceipt: (String) -> Unit, onNewOrder: () -> Unit) {
+fun OrderHistoryScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onReceipt: (String) -> Unit, onNewOrder: () -> Unit) {
     val orders = vm.visibleOrders
     LazyColumn(Modifier.fillMaxSize().testTag("orders_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -105,20 +106,65 @@ private fun OrderCard(order: LaundryOrder, outletName: String, onOrder: (String)
 }
 
 @Composable
-fun OrderDetailsScreen(order: LaundryOrder?, outlet: Outlet?, cancellation: OrderCancelUiState?,
-    onLocation: () -> Unit, onReceipt: (String) -> Unit, onEdit: () -> Unit,
-    onCancel: () -> Unit, onConfirmCancel: () -> Unit, onDismissCancel: () -> Unit) {
+fun OrderTrackingScreen(vm: MaxwashViewModel, orderId: String?, onNewOrder: () -> Unit,
+    onLocation: (String) -> Unit, onReceipt: (String) -> Unit, onEdit: (String) -> Unit) {
+    // A detail link stays on its exact order, even after completion or cancellation.
+    val active = if (orderId == null) vm.orders.filter { it.isActive } else emptyList()
+    var selectedId by rememberSaveable(vm.customer?.id, active.firstOrNull()?.id) { mutableStateOf<String?>(null) }
+    val order = if (orderId != null) vm.order(orderId)
+        else active.find { it.id == selectedId } ?: active.firstOrNull()
+    if (orderId == null && order == null) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp)
+            .testTag("active_orders_empty"), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+            IconTile(Icons.Outlined.LocalLaundryService, Modifier.size(72.dp))
+            Text("Belum ada pesanan", style = MaterialTheme.typography.headlineSmall)
+            Text("Pesanan aktif akan muncul di sini.", color = WashMuted)
+            CheckoutAction("Buat pesanan", onNewOrder, "add_order", Modifier.widthIn(min = 200.dp),
+                enabled = vm.services.isNotEmpty() && vm.outlets.isNotEmpty(), icon = Icons.Outlined.Add)
+        }
+        return
+    }
     if (order == null) {
         EmptyState("Pesanan tidak ditemukan", "Kembali ke daftar pesanan untuk memilih pesanan lain.", Modifier.testTag("order_missing"))
         return
     }
+    val cancelState by vm.orderCancelUiState.collectAsState()
+    key(order.id) {
+        OrderDetailsScreen(order, vm.outlet(order.outletId), cancelState?.takeIf { it.orderId == order.id },
+            onLocation = { onLocation(order.outletId) }, onReceipt = onReceipt, onEdit = { onEdit(order.id) },
+            onCancel = { vm.requestOrderCancellation(order.id) }, onConfirmCancel = vm::confirmOrderCancellation,
+            onDismissCancel = vm::dismissOrderCancellation, active = active, onSelect = { selectedId = it })
+    }
+}
+
+@Composable
+private fun OrderDetailsScreen(order: LaundryOrder, outlet: Outlet?, cancellation: OrderCancelUiState?,
+    onLocation: () -> Unit, onReceipt: (String) -> Unit, onEdit: () -> Unit,
+    onCancel: () -> Unit, onConfirmCancel: () -> Unit, onDismissCancel: () -> Unit,
+    active: List<LaundryOrder>, onSelect: (String) -> Unit) {
     if (cancellation != null && !cancellation.saved) {
         CancelOrderSheet(order, cancellation, onConfirmCancel, onDismissCancel)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("order_details"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Pill("• STATUS PESANAN")
-            Text("Tersimpan di perangkat", style = MaterialTheme.typography.labelSmall, color = WashMuted)
+        if (active.size > 1) {
+            var choosing by rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${active.size} pesanan aktif", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton({ choosing = true }, Modifier.testTag("switch_order")) {
+                    Text("Pilih pesanan")
+                    Icon(Icons.Outlined.ExpandMore, null)
+                }
+            }
+            if (choosing) WashSheet("Pilih pesanan aktif", Icons.Outlined.LocalLaundryService, { choosing = false }) {
+                active.forEach { item ->
+                    SheetChoice("#${item.orderCode}", item.id == order.id, Modifier.testTag("track_${item.id}"),
+                        detail = "${item.service} · ${weight(item.weightKg)}\n${item.status.label} · ${item.date}") {
+                        choosing = false
+                        onSelect(item.id)
+                    }
+                }
+            }
         }
         WashCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SectionLabel("NOMOR PESANAN"); Pill("ESTIMASI ${order.turnaroundHours} JAM") }

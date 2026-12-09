@@ -8,6 +8,7 @@ import org.umn.maxwash.nativefeatures.OrderWatchService
 import java.util.UUID
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -149,12 +150,67 @@ class NativeOrderFlowTest {
         compose.waitUntil(10_000) { runBlocking { app.repository.readData().orders.single().isCancelled } }
     }
 
+    @Test fun ordersTracksActiveOnlyAndHistoryKeepsCancelledOrders() {
+        await("home_greeting")
+        fun node(tag: String) = compose.onNodeWithTag(tag)
+        fun tap(tag: String) = node(tag).performClick()
+        tap("nav_orders")
+        await("active_orders_empty")
+        compose.onNodeWithText("Belum ada pesanan").assertIsDisplayed()
+        node("orders_list").assertDoesNotExist()
+        captureScreen("pesanan-kosong")
+        val (latest, older) = runBlocking {
+            val draft = CheckoutDraft(address = "Jalan Melati 12", outletId = "OUT-001", serviceId = "SVC-001", weightInput = "2")
+            app.repository.createCheckoutOrder(draft)
+            app.repository.createCheckoutOrder(draft.copy(serviceId = "SVC-002", weightInput = "3"))
+            app.repository.readData().orders
+        }
+        await("switch_order")
+        node("detail_id").assertTextEquals("#${latest.orderCode}")
+        captureScreen("pesanan-aktif")
+        tap("switch_order")
+        node("track_${latest.id}").assertIsSelected()
+        captureScreen("pilih-pesanan")
+        tap("track_${older.id}")
+        node("detail_id").assertTextEquals("#${older.orderCode}")
+        compose.activityRule.scenario.recreate()
+        await("detail_id")
+        node("detail_id").assertTextEquals("#${older.orderCode}")
+        node("detail_cancel_order").performScrollTo().performClick()
+        tap("confirm_cancel_order")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("detail_id") and hasText("#${latest.orderCode}")).fetchSemanticsNodes().isNotEmpty()
+        }
+        node("switch_order").assertDoesNotExist()
+        runBlocking { app.repository.cancelOrder(latest.id) }
+        await("active_orders_empty")
+        tap("nav_history")
+        await("orders_list")
+        node("order_search").assertExists()
+        captureScreen("riwayat-pesanan")
+        node("orders_list").performScrollToNode(hasTestTag("order_${older.id}"))
+        tap("order_${older.id}")
+        node("detail_status").assertTextEquals("Pesanan Dibatalkan")
+        tap("nav_orders")
+        await("active_orders_empty")
+        tap("nav_history")
+        await("orders_list")
+        tap("nav_home")
+        compose.onNodeWithText("Semua Pesanan").performScrollTo().performClick()
+        await("orders_list")
+    }
+
     private fun captureScreen(name: String) {
         val args = InstrumentationRegistry.getArguments()
-        if (args.getString("captureRates") != "true" && args.getString("captureSheets") != "true") return
+        if (args.getString("captureRates") != "true" && args.getString("captureSheets") != "true" &&
+            args.getString("captureOrders") != "true") return
         compose.waitForIdle()
         instrumentation.waitForIdleSync()
-        val image = instrumentation.uiAutomation.takeScreenshot()
+        val image = if (args.getString("captureOrders") == "true" && name != "pilih-pesanan") {
+            compose.onRoot().captureToImage().asAndroidBitmap()
+        } else {
+            instrumentation.uiAutomation.takeScreenshot()
+        }
         java.io.File(app.getExternalFilesDir("screenshots"), "$name.png").outputStream().use {
             image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }

@@ -34,8 +34,7 @@ fun ChooseServiceScreen(draft: CheckoutDraft, services: List<LaundryService>, fr
     onChange: (CheckoutDraft) -> Unit, onContinue: () -> Unit) {
     val selectedService = services.find { it.id == draft.serviceId }
     val quote = draft.quote(selectedService)
-    val order = listOf("SVC-002", "SVC-003", "SVC-001", "SVC-004")
-    val sortedServices = services.sortedBy { order.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+    val sortedServices = services.inCheckoutOrder()
     Column(Modifier.fillMaxSize().testTag("choose_service_screen")) {
         if (sortedServices.isEmpty()) {
             EmptyState("Layanan belum tersedia", "Katalog akan diperbarui otomatis saat tersambung ke internet.",
@@ -110,14 +109,21 @@ fun ChooseServiceScreen(draft: CheckoutDraft, services: List<LaundryService>, fr
     }
 }
 
-@Composable
-private fun ServiceChoice(service: LaundryService, selected: Boolean, onClick: () -> Unit) {
-    val icon = when (service.id) {
+internal fun List<LaundryService>.inCheckoutOrder(): List<LaundryService> {
+    val order = listOf("SVC-002", "SVC-003", "SVC-001", "SVC-004")
+    return sortedBy { order.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+}
+
+internal val LaundryService.serviceIcon
+    get() = when (id) {
         "SVC-003" -> Icons.Outlined.Bolt
         "SVC-001" -> Icons.Outlined.Checkroom
         "SVC-004" -> Icons.Outlined.Iron
         else -> Icons.Outlined.LocalLaundryService
     }
+
+@Composable
+private fun ServiceChoice(service: LaundryService, selected: Boolean, onClick: () -> Unit) {
     val description = when (service.id) {
         "SVC-002" -> "Cuci + Pengeringan Drum + Setrika Uap Rapi"
         "SVC-003" -> "Selesai kilat, langsung siap antar"
@@ -129,7 +135,7 @@ private fun ServiceChoice(service: LaundryService, selected: Boolean, onClick: (
         shape = RoundedCornerShape(16.dp), border = if (selected) BorderStroke(1.5.dp, WashTeal) else null,
         colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-            CheckoutIcon(icon)
+            CheckoutIcon(service.serviceIcon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(service.checkoutName, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                 if (service.id in listOf("SVC-002", "SVC-003")) Pill(if (service.id == "SVC-002") "● Rekomendasi" else "Prioritas",

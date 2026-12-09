@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import org.umn.maxwash.nativefeatures.OrderWatchService
 import androidx.compose.ui.unit.dp
 import org.umn.maxwash.data.LaundryStatus
 import org.umn.maxwash.ui.MaxwashViewModel
@@ -25,7 +28,7 @@ fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onProfi
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val notifications = vm.notifications.filter { !unreadOnly || !it.isRead }
     LazyColumn(Modifier.fillMaxSize().testTag("notifications_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { OrderNotificationPermission(vm.customer?.notificationEnabled == true, onProfile) }
+        item { OrderNotificationPermission(vm.customer?.notificationEnabled == true, onProfile, vm.customer?.id) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Pemberitahuan", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -62,9 +65,24 @@ fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onProfi
 }
 
 @Composable
-private fun OrderNotificationPermission(profileEnabled: Boolean, onProfile: () -> Unit) {
+private fun OrderNotificationPermission(profileEnabled: Boolean, onProfile: () -> Unit, uid: String?) {
     val permission = rememberFeaturePermission(PermissionFeature.NOTIFICATIONS)
-    if (permission.access == PermissionAccess.GRANTED && profileEnabled) return
+    if (permission.access == PermissionAccess.GRANTED && profileEnabled && uid != null) {
+        val context = LocalContext.current
+        val running by OrderWatchService.running.collectAsState()
+        WashCard {
+            Text(if (running) "Pemantauan aktif" else "Pantau di latar belakang", style = MaterialTheme.typography.titleSmall)
+            Text("Selama 30 menit, Maxwash memeriksa perubahan status tiap 5 detik meski Anda membuka aplikasi lain. Perlu internet.",
+                color = WashMuted, style = MaterialTheme.typography.bodySmall)
+            FilledTonalButton({
+                val intent = Intent(context, OrderWatchService::class.java).putExtra("owner", uid)
+                if (running) context.stopService(intent) else context.startForegroundService(intent)
+            }, Modifier.testTag("watch_orders")) {
+                Text(if (running) "Hentikan pemantauan" else "Pantau selama 30 menit")
+            }
+        }
+        return
+    }
 
     WashCard(Modifier.testTag("system_notification_options")) {
         Text("Notifikasi Android", style = MaterialTheme.typography.titleSmall)

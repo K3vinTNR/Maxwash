@@ -19,6 +19,7 @@ val tomTomApiKey = providers.environmentVariable("TOMTOM_API_KEY").orNull
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
 val supabaseKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
     .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }
+val supabaseTablePrefix = localProperties.getProperty("SUPABASE_TABLE_PREFIX", "").trim()
 
 fun isAnonKey(value: String): Boolean {
     val parts = value.split('.')
@@ -32,6 +33,9 @@ fun isAnonKey(value: String): Boolean {
 
 require(supabaseKey.isEmpty() || supabaseKey.startsWith("sb_publishable_") || isAnonKey(supabaseKey)) {
     "Gunakan Supabase publishable key atau legacy anon key di local.properties."
+}
+require(supabaseTablePrefix.isEmpty() || supabaseTablePrefix == "maxwash_v2_") {
+    "Gunakan SUPABASE_TABLE_PREFIX=maxwash_v2_ untuk project Supabase yang memakai skema lama."
 }
 
 fun buildConfigString(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -54,6 +58,7 @@ android {
         buildConfigField("String", "TOMTOM_API_KEY", buildConfigString(tomTomApiKey))
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", buildConfigString(supabaseKey))
+        buildConfigField("String", "SUPABASE_TABLE_PREFIX", buildConfigString(supabaseTablePrefix))
     }
 
     buildTypes {

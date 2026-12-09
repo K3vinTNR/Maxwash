@@ -28,6 +28,8 @@ internal class RoomSyncStore(private val local: MaxwashLocalDataSource) {
     private val orderAlerts = LocalOrderAlerts(local)
     val operatorOrders = OperatorOrderStore(local)
 
+    suspend fun account(uid: String) = dao.customer(uid)
+
     fun observe(uid: String) = local.observeQueue().map {
         local.transaction {
             val queue = dao.activeQueue(uid, dao.linkedLegacyAccounts(uid))

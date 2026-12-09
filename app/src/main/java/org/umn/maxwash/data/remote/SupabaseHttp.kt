@@ -26,7 +26,7 @@ import java.net.URI
 
 internal val supabaseJson = Json { ignoreUnknownKeys = true }
 
-internal class SupabaseConfig(url: String, val publishableKey: String) {
+internal class SupabaseConfig(url: String, val publishableKey: String, val tablePrefix: String = "") {
     private val uri = runCatching { URI(url.trim()) }.getOrNull()
     val origin = uri?.takeIf {
         it.scheme == "https" && it.host != null && it.userInfo == null &&
@@ -66,6 +66,8 @@ private data class ErrorDto(
 )
 
 internal class SupabaseHttp(private val config: SupabaseConfig, private val client: HttpClient) {
+    fun tablePath(table: String): String = "/rest/v1/${config.tablePrefix}$table"
+
     suspend inline fun <reified T> read(
         path: String,
         method: HttpMethod = HttpMethod.Get,
@@ -118,7 +120,8 @@ internal class SupabaseHttp(private val config: SupabaseConfig, private val clie
         val error = runCatching { supabaseJson.decodeFromString<ErrorDto>(body) }.getOrNull()
         val code = error?.error_code ?: error?.code?.takeIf { it.isString }?.contentOrNull ?: error?.error
         val reason = when {
-            code == "23505" && error?.message?.contains("\"orders_order_code_key\"") == true -> "ORDER_CODE_TAKEN"
+            code == "23505" && error?.message?.contains("\"${config.tablePrefix}orders_order_code_key\"") == true ->
+                "ORDER_CODE_TAKEN"
             code == "42501" && error?.message == "OPERATOR_REQUIRED" -> "OPERATOR_REQUIRED"
             code == "P0002" && error?.message == "ORDER_NOT_FOUND" -> "ORDER_NOT_FOUND"
             code == "23514" && error?.message in setOf("ORDER_ALREADY_PICKED_UP", "ORDER_CANCELLED",

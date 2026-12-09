@@ -30,7 +30,7 @@ internal enum class OrderMutation { CHECKOUT, EDIT_PICKUP, CANCEL_ORDER }
 
 internal class SupabaseRemoteDataSource(private val http: SupabaseHttp) {
     suspend fun profile(session: AccountSession): ProfileDto =
-        http.read<List<ProfileDto>>("/rest/v1/profiles", token = session.accessToken,
+        http.read<List<ProfileDto>>(http.tablePath("profiles"), token = session.accessToken,
             query = mapOf("id" to "eq.${session.userId}", "limit" to "1"))
             .singleOrNull { it.id == session.userId }
             ?: throw SupabaseFailure("Profil akun Supabase belum tersedia. Periksa skema lalu coba lagi.")
@@ -68,7 +68,7 @@ internal class SupabaseRemoteDataSource(private val http: SupabaseHttp) {
     private suspend inline fun <reified T> page(
         table: String, session: AccountSession, after: Long, owned: Boolean = false
     ): List<T> =
-        http.read("/rest/v1/$table", token = session.accessToken,
+        http.read(http.tablePath(table), token = session.accessToken,
             query = buildMap {
                 put("sync_version", "gt.$after")
                 put("order", "sync_version.asc")

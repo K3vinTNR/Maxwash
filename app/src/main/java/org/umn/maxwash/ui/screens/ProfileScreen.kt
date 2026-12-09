@@ -43,6 +43,7 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
     var notes by rememberSaveable(customer.id) { mutableStateOf(customer.notes) }
     var notifications by rememberSaveable(customer.id) { mutableStateOf(customer.notificationEnabled) }
     var fragranceMenu by remember { mutableStateOf(false) }
+    var choosingOutlet by rememberSaveable { mutableStateOf(false) }
     val outlet = vm.outlet(customer.outletId)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         ProfileIdentityCard(customer)
@@ -77,9 +78,13 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
                         Icon(Icons.Outlined.ExpandMore, "Pilih aroma parfum", tint = WashMuted)
                     }
                 }
-                DropdownMenu(fragranceMenu, { fragranceMenu = false }) {
+                if (fragranceMenu) WashSheet("Aroma parfum favorit", Icons.Outlined.Spa, { fragranceMenu = false }) {
+                    if (vm.fragrances.isEmpty()) Text("Belum ada pilihan aroma.", color = WashMuted)
                     vm.fragrances.forEach { value ->
-                        DropdownMenuItem(text = { Text(value) }, onClick = { fragrance = value; fragranceMenu = false })
+                        SheetChoice(value, fragrance == value) {
+                            fragrance = value
+                            fragranceMenu = false
+                        }
                     }
                 }
             }
@@ -99,16 +104,8 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
         }
         ProfileCard {
             ProfileSectionHeader(Icons.Outlined.Storefront, "Outlet Langganan", "Outlet pilihan untuk cucian Anda") {
-                TextButton({
-                    val next = vm.outlets.getOrNull((vm.outlets.indexOfFirst { it.id == customer.outletId } + 1) % vm.outlets.size)
-                    if (next != null) {
-                        saving = true
-                        scope.launch(Dispatchers.Main.immediate) {
-                            if (vm.updateProfile(customer.copy(outletId = next.id))) feedback("Outlet langganan diubah")
-                            saving = false
-                        }
-                    }
-                }, Modifier.testTag("change_profile_outlet"), enabled = !saving && vm.outlets.isNotEmpty()) { Text("Ganti") }
+                TextButton({ choosingOutlet = true }, Modifier.testTag("change_profile_outlet"),
+                    enabled = !saving && vm.outlets.isNotEmpty()) { Text("Ganti") }
             }
             Text(outlet?.name ?: "Belum dipilih", style = MaterialTheme.typography.titleMedium)
             if (outlet != null) {
@@ -151,7 +148,17 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
         }
         Text("Laundry Pintar & Praktis", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = WashMuted, textAlign = TextAlign.Center)
     }
-    if (editing) EditProfileDialog(customer, { editing = false }) {
+    if (choosingOutlet) OutletSheet(vm.outlets, customer.outletId, "profile_outlet_", { choosingOutlet = false }) { next ->
+        choosingOutlet = false
+        if (next.id != customer.outletId) {
+            saving = true
+            scope.launch(Dispatchers.Main.immediate) {
+                if (vm.updateProfile(customer.copy(outletId = next.id))) feedback("Outlet langganan diubah")
+                saving = false
+            }
+        }
+    }
+    if (editing) EditProfileSheet(customer, saving, { editing = false }) {
         if (!saving) {
             saving = true
             scope.launch(Dispatchers.Main.immediate) {
@@ -162,30 +169,21 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
     }
     if (linking) {
         var password by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { if (!saving) linking = false },
-            title = { Text("Pulihkan riwayat lokal") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Masukkan kata sandi akun MAXWASH lama pada perangkat ini untuk mengaitkan pesanan dan nota ke akun Anda.")
-                    WashField(password, { password = it }, "Kata sandi akun lama", "legacy_password",
-                        KeyboardType.Password, password = true, enabled = !saving)
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    saving = true
-                    scope.launch {
-                        if (vm.linkLegacy(password)) {
-                            linking = false
-                            feedback("Riwayat lokal sudah ditautkan.")
-                        }
-                        saving = false
+        WashSheet("Pulihkan riwayat lokal", Icons.Outlined.History, { linking = false }, busy = saving) {
+            Text("Masukkan kata sandi akun MAXWASH lama di perangkat ini untuk menautkan pesanan dan nota ke akun kamu.")
+            SheetField("Kata sandi akun lama", "Masukkan kata sandi", password, { password = it }, "legacy_password",
+                keyboard = KeyboardType.Password, enabled = !saving)
+            CheckoutAction(if (saving) "Memeriksa…" else "Tautkan data", {
+                saving = true
+                scope.launch {
+                    if (vm.linkLegacy(password)) {
+                        linking = false
+                        feedback("Riwayat lokal sudah ditautkan.")
                     }
-                }, enabled = password.isNotBlank() && !saving) { Text(if (saving) "Memeriksa…" else "Tautkan data") }
-            },
-            dismissButton = { TextButton({ linking = false }, enabled = !saving) { Text("Batal") } }
-        )
+                    saving = false
+                }
+            }, "legacy_link_save", Modifier.fillMaxWidth(), enabled = password.isNotBlank() && !saving, icon = Icons.Outlined.Link)
+        }
     }
 }
 
@@ -258,24 +256,27 @@ private fun ProfileRow(icon: ImageVector, label: String, value: String) {
 }
 
 @Composable
-private fun EditProfileDialog(customer: Customer, onDismiss: () -> Unit, onSave: (Customer) -> Unit) {
+private fun EditProfileSheet(customer: Customer, saving: Boolean, onDismiss: () -> Unit, onSave: (Customer) -> Unit) {
     var name by rememberSaveable { mutableStateOf(customer.name) }
     var phone by rememberSaveable { mutableStateOf(customer.phone) }
     var email by rememberSaveable { mutableStateOf(customer.email) }
     var address by rememberSaveable { mutableStateOf(customer.address) }
     val valid = FormValidation.name(name) == null && FormValidation.phone(phone) == null && FormValidation.email(email) == null && address.isNotBlank()
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Edit Data Diri") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                WashField(name, { name = it }, "Nama Lengkap", "edit_name", error = FormValidation.name(name))
-                WashField(phone, { phone = it.filter { c -> c in '0'..'9' } }, "Nomor Handphone", "edit_phone", KeyboardType.Number, FormValidation.phone(phone))
-                if (customer.authBacked) {
-                    Text("Email login · ${customer.email}", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    WashField(email, { email = it }, "Email", "edit_email", KeyboardType.Email, FormValidation.email(email))
-                }
-                WashField(address, { address = it }, "Alamat", "edit_address", error = if (address.isBlank()) "Alamat wajib diisi" else null, multiline = true)
-            }
-        }, confirmButton = { TextButton({ onSave(customer.copy(name = name, phone = phone, email = email, address = address)) }, enabled = valid, modifier = Modifier.testTag("edit_save")) { Text("Simpan") } },
-        dismissButton = { TextButton(onDismiss) { Text("Batal") } })
+    WashSheet("Edit data diri", Icons.Outlined.Person, onDismiss, busy = saving, closeLabel = "Tutup tanpa menyimpan") {
+        SheetField("Nama lengkap", "Masukkan nama lengkap", name, { name = it }, "edit_name",
+            error = FormValidation.name(name), enabled = !saving)
+        SheetField("Nomor HP", "Contoh 081234567890", phone, { phone = it.filter { c -> c in '0'..'9' } }, "edit_phone",
+            keyboard = KeyboardType.Phone, error = FormValidation.phone(phone), enabled = !saving)
+        if (customer.authBacked) {
+            Text("Email login · ${customer.email}", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            SheetField("Email", "nama@email.com", email, { email = it }, "edit_email",
+                keyboard = KeyboardType.Email, error = FormValidation.email(email), enabled = !saving)
+        }
+        SheetField("Alamat", "Nama jalan, nomor rumah, kelurahan, dan kota", address, { address = it }, "edit_address",
+            lines = 2, error = if (address.isBlank()) "Alamat wajib diisi" else null, enabled = !saving)
+        CheckoutAction(if (saving) "Menyimpan…" else "Simpan perubahan", {
+            onSave(customer.copy(name = name, phone = phone, email = email, address = address))
+        }, "edit_save", Modifier.fillMaxWidth(), enabled = valid && !saving, icon = Icons.Outlined.Check)
+    }
 }

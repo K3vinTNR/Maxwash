@@ -9,7 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -23,20 +24,24 @@ import org.umn.maxwash.ui.theme.*
 
 @Composable
 fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (String) -> Unit,
-    onLocation: () -> Unit, feedback: (String) -> Unit) {
+    onLocation: () -> Unit) {
     val customer = vm.customer ?: return
+    var promoId by rememberSaveable { mutableStateOf<String?>(null) }
+    vm.promotions.find { it.id == promoId }?.let { promotion ->
+        WashSheet(promotion.title, Icons.Outlined.LocalOffer, { promoId = null }) {
+            Text(promotion.message)
+            CheckoutAction("Mengerti", { promoId = null }, "promo_info_close", Modifier.fillMaxWidth())
+        }
+    }
     val active = vm.orders.firstOrNull { it.isActive }
     val latest = vm.notifications.firstOrNull()
     val monthOrders = vm.monthOrders
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Halo, ${customer.name.substringBefore(" ")} 👋", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("home_greeting"))
-            }
-            FilledTonalIconButton({ navigate("profile") }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White)) {
-                Icon(Icons.Outlined.Person, "Lihat profil pelanggan", tint = WashTeal)
-            }
-        }
+        Text(
+            "Halo, ${customer.name.substringBefore(" ")} 👋",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.testTag("home_greeting")
+        )
         if (active != null) WashCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("ORDER #${active.orderCode}", Modifier.weight(1f).testTag("home_order_id"), style = MaterialTheme.typography.titleMedium)
@@ -65,7 +70,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf(Triple("Layanan", Icons.Outlined.LocalLaundryService, { navigate("pickup") }),
-                Triple("Cek Tarif", Icons.Outlined.Calculate, { feedback(vm.services.joinToString(" · ") { "${it.name} ${rupiah(it.pricePerKg)}/kg" }.ifBlank { "Tarif belum tersedia." }) }),
+                Triple("Cek Tarif", Icons.Outlined.Calculate, { navigate("rates") }),
                 Triple("Nota Digital", Icons.AutoMirrored.Outlined.ReceiptLong, { navigate("receipts") }),
                 Triple("Lokasi", Icons.Outlined.LocationOn, onLocation)).forEach { (label, icon, action) ->
                 Column(Modifier.weight(1f).clickable(onClick = action).padding(4.dp).testTag("home_menu_${label.replace(' ', '_')}"), horizontalAlignment = Alignment.CenterHorizontally,
@@ -95,7 +100,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
                 Text("PROMO SPESIAL", style = MaterialTheme.typography.labelSmall, color = Color.White)
                 Text(promotion.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
             }
-            FilledTonalButton({ feedback(promotion.message) }, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White, contentColor = WashTeal)) { Text("Info") }
+            FilledTonalButton({ promoId = promotion.id }, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White, contentColor = WashTeal)) { Text("Info") }
         } }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Aktivitas Terakhir", style = MaterialTheme.typography.titleSmall)

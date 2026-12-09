@@ -19,6 +19,7 @@ internal data class OperatorUiState(
     val query: String = "",
     val confirmation: OperatorOrder? = null,
     val savingId: String? = null,
+    val success: String? = null,
     val error: String? = null
 ) {
     val visibleOrders get() = queue.orders.filter { it.code.contains(query.trim(), ignoreCase = true) }
@@ -43,10 +44,12 @@ internal class OperatorViewModel(application: Application) : AndroidViewModel(ap
 
     fun search(value: String) { state.update { it.copy(query = value) } }
 
+    fun clearSuccess() { state.update { it.copy(success = null) } }
+
     fun selectOrder(id: String) {
         state.update { previous ->
             if (previous.savingId != null) previous else previous.copy(
-                confirmation = previous.queue.orders.find { it.id == id && it.nextStatus != null }, error = null
+                confirmation = previous.queue.orders.find { it.id == id && it.nextStatus != null }, error = null, success = null
             )
         }
     }
@@ -67,7 +70,8 @@ internal class OperatorViewModel(application: Application) : AndroidViewModel(ap
                 if (failure is CancellationException) throw failure
                 (failure as? IllegalArgumentException)?.message ?: "Status belum bisa diperbarui. Silakan coba lagi."
             }
-            state.update { if (it.uid == uid) it.copy(savingId = null, error = error) else it }
+            state.update { if (it.uid == uid) it.copy(savingId = null, error = error,
+                success = if (error == null) "${order.code} diperbarui ke ${order.nextStatus?.label}." else null) else it }
         }
     }
 

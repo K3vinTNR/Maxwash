@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import org.umn.maxwash.data.AddressLocator
+import org.umn.maxwash.data.AccountRole
+import org.umn.maxwash.data.local.OperatorOrdersTable
+import org.umn.maxwash.data.remote.SupabaseFailure
+import org.umn.maxwash.data.sync.SyncStage
 import org.umn.maxwash.data.PickupLocationRepository
 import org.umn.maxwash.data.OperatorOrderRepository
 import org.umn.maxwash.data.TomTomAddressLocator
@@ -49,9 +53,12 @@ open class MaxwashApplication : Application() {
         RoomRepository(MaxwashDatabase.getInstance(this), CatalogData(this), ::queuedForSync)
     }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val config by lazy { SupabaseConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY) }
+    private val config by lazy {
+        SupabaseConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, BuildConfig.SUPABASE_TABLE_PREFIX)
+    }
     private val http by lazy { SupabaseHttp(config, createSupabaseClient()) }
     internal val remoteDataSource by lazy { SupabaseRemoteDataSource(http) }
+    private val notifier by lazy { SystemOrderNotifier(this) }
     internal val authRepository by lazy {
         SupabaseAuthRepository(SupabaseAuthDataSource(http, remoteDataSource),
             DataStoreSession(this, config.origin), repository.accountCache, appScope, ::queuedForSync)
@@ -74,7 +81,6 @@ open class MaxwashApplication : Application() {
         super.onCreate()
         if (syncEnabled) synchronization
         appScope.launch {
-            val notifier = SystemOrderNotifier(this@MaxwashApplication)
             val alerts = repository.orderAlerts
             alerts.observeChanges().conflate().collect {
                 try {
@@ -95,6 +101,32 @@ open class MaxwashApplication : Application() {
         if (syncEnabled) synchronization.queued(uid)
     }
 
-    internal suspend fun runSync(uid: String): PassResult =
-        if (syncEnabled) synchronization.run(uid) else PassResult.COMPLETE
+    // Probe just one incremental feed. Only a change needs the full ordered Room sync.
+    internal open suspend fun watchOrders(owner: String? = null): Boolean {
+        if (!syncEnabled) return false
+        val uid = authRepository.activeUserId.value ?: return false
+        val store = repository.syncStore
+        val account = store.account(uid) ?: return false
+        val operator = account.role == AccountRole.OPERATOR
+        if (owner != null && (owner != uid || operator || !account.notificationEnabled)) return false
+        if (syncStatus.value?.stage in setOf(SyncStage.OFFLINE, SyncStage.SYNCING)) return true
+        try {
+            val changed = authRepository.withAuthorizedSession(uid) { session ->
+                if (operator) remoteDataSource.operatorOrders(session, store.cursor(uid, OperatorOrdersTable)).isNotEmpty()
+                else remoteDataSource.notifications(session, store.cursor(uid, "notifications")).isNotEmpty()
+            }
+            if (changed && authRepository.activeUserId.value == uid) runSync(uid)
+        } catch (failure: SupabaseFailure) {
+            if (failure.reason == "OPERATOR_REQUIRED") synchronization.foreground()
+        }
+        return true
+    }
+
+    internal suspend fun runSync(uid: String): PassResult {
+        if (!syncEnabled) return PassResult.COMPLETE
+        val result = synchronization.run(uid)
+        // Finish posting before WorkManager releases the background execution window.
+        repository.orderAlerts.deliver(notifier::updateAccount, notifier::post)
+        return result
+    }
 }

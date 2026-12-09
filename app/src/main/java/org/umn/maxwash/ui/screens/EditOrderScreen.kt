@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -78,16 +80,16 @@ private fun ScheduleField(order: LaundryOrder, state: OrderEditUiState, enabled:
         }
         Box {
             OutlinedButton({ expanded = true }, Modifier.testTag("edit_order_schedule"), enabled = enabled) { Text("Ubah Jadwal") }
-            DropdownMenu(expanded, { expanded = false }) {
-                DropdownMenuItem(text = { Text("Pertahankan jadwal") }, onClick = {
+            if (expanded && enabled) WashSheet("Ubah jadwal penjemputan", Icons.Outlined.Event, { expanded = false }) {
+                SheetChoice("Pertahankan jadwal", draft.newWindow == null) {
                     onChange(draft.copy(newWindow = null))
                     expanded = false
-                })
+                }
                 state.schedules.forEachIndexed { index, option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                    SheetChoice(option.label, draft.newWindow == option.window, Modifier.testTag("edit_order_schedule_$index")) {
                         onChange(draft.copy(newWindow = option.window))
                         expanded = false
-                    }, modifier = Modifier.testTag("edit_order_schedule_$index"))
+                    }
                 }
             }
         }

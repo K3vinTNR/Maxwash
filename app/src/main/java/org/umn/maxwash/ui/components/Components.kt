@@ -57,7 +57,7 @@ fun WashHeader(title: String, unread: Int, onNotifications: (() -> Unit)?, onPro
         }
         IconButton(onClick = onProfile, modifier = Modifier.testTag("header_profile")) {
             Box(Modifier.size(32.dp).background(WashTeal, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Person, "Profil pelanggan", Modifier.size(20.dp), tint = Color.White)
+                Icon(Icons.Outlined.Person, "Profil", Modifier.size(20.dp), tint = Color.White)
             }
         }
     }

@@ -9,6 +9,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -53,6 +54,27 @@ class SupabaseAuthTest {
             assertTrue(actual.verifiedEmail)
             assertEquals(3_601_000L, actual.expiresAt)
             assertEquals("Pelanggan", auth.profile(actual).name)
+        }
+    }
+
+    @Test fun legacyProjectPrefixesTableRequestsAndRecognizesOrderCodeConflicts() = runBlocking {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/rest/v1/maxwash_v2_services" -> respond("[]")
+                "/rest/v1/rpc/maxwash_mutate" -> respond(
+                    """{"code":"23505","message":"duplicate key violates unique constraint \"maxwash_v2_orders_order_code_key\""}""",
+                    HttpStatusCode.Conflict
+                )
+                else -> error("Unexpected route ${request.url.encodedPath}")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val http = SupabaseHttp(SupabaseConfig("https://example.test", "sb_publishable_mock", "maxwash_v2_"), client)
+            val data = SupabaseRemoteDataSource(http)
+            assertTrue(data.services(session).isEmpty())
+            val failure = runCatching { data.mutateOrder(session, OrderMutation.CHECKOUT, buildJsonObject {}) }
+                .exceptionOrNull() as SupabaseFailure
+            assertEquals("ORDER_CODE_TAKEN", failure.reason)
         }
     }
 

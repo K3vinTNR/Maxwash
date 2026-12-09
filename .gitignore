@@ -1,13 +1,7 @@
 *.iml
 .gradle
 /.kotlin/
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+/.idea/
 .DS_Store
 /build
 /captures
@@ -16,3 +10,11 @@
 local.properties
 /tmp/
 /output/
+
+# Local agent tooling
+/.agents/
+/skills-lock.json
+
+# Supabase CLI cache and local notes
+/supabase/.temp/
+/supabase/README.local.md

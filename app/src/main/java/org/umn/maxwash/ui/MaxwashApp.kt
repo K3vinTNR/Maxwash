@@ -56,7 +56,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
     val operator = vm.customer?.role == AccountRole.OPERATOR
     val landing = if (operator) "operator" else "home"
     val operatorRoute = route == "operator" || route.startsWith("operator/")
-    val hidesNavigation = route in listOf("pickup", "choose_service", "confirm_payment", "orders/{orderId}/edit")
+    val hidesNavigation = route in listOf("rates", "pickup", "choose_service", "confirm_payment", "orders/{orderId}/edit")
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val feedback: (String) -> Unit = { message -> scope.launch(Dispatchers.Main.immediate) { snackbar.showSnackbar(message) } }
@@ -150,6 +150,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                             "operator" -> "OPERATOR"; "operator/profile" -> "PROFIL OPERATOR"
                             "operator/location" -> "LOKASI LAUNDRY"
                             "profile" -> "PROFIL PELANGGAN"; "location" -> "LOKASI LAUNDRY"
+                            "rates" -> "CEK TARIF"
                             "pickup" -> "PENJEMPUTAN"
                             "orders/{orderId}/edit" -> "EDIT PESANAN"
                             "receipts", "receipts/{orderId}" -> "NOTA DIGITAL"
@@ -157,7 +158,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                         }, vm.unreadCount,
                             if (operator) null else ({ nav.navigate("notifications") { launchSingleTop = true } }),
                             { topNavigate(if (operator) "operator/profile" else "profile") },
-                            if (route in listOf("location", "notifications", "orders/{orderId}", "orders/{orderId}/edit", "pickup", "receipts", "receipts/{orderId}", "operator/profile", "operator/location")) ({
+                            if (route in listOf("location", "notifications", "orders/{orderId}", "orders/{orderId}/edit", "rates", "pickup", "receipts", "receipts/{orderId}", "operator/profile", "operator/location")) ({
                                 if (route != "orders/{orderId}/edit" || editState?.busy != true) nav.popBackStack()
                             }) else null)
                         if (!auth) syncStatus?.let { SyncIndicator(it) }
@@ -179,12 +180,18 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                     }
                     composable("login") { LoginScreen(vm, { vm.clearAuthNotice(); nav.navigate("register") }) }
                     composable("register") { RegisterScreen(vm, { vm.clearAuthNotice(); nav.popBackStack() }) }
-                    composable("home") { HomeScreen(vm, ::details, ::topNavigate, { nav.navigate("location") }, feedback) }
+                    composable("home") { HomeScreen(vm, ::details, ::topNavigate) { nav.navigate("location") } }
                     composable("operator") {
                         val account = vm.customer?.takeIf { it.role == AccountRole.OPERATOR } ?: return@composable
                         val operatorVm: OperatorViewModel = viewModel()
                         val panel by operatorVm.uiState.collectAsState()
                         LaunchedEffect(account.id) { operatorVm.bind(account.id) }
+                        LaunchedEffect(panel.uid, panel.success) {
+                            if (panel.uid == account.id) panel.success?.let {
+                                feedback(it)
+                                operatorVm.clearSuccess()
+                            }
+                        }
                         OperatorScreen(panel.takeIf { it.uid == account.id } ?: OperatorUiState(), syncStatus,
                             serviceName = { id -> vm.services.find { it.id == id }?.name ?: id },
                             outletName = { id -> vm.outlet(id)?.name ?: id },
@@ -195,6 +202,12 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(), startDestination: String = "s
                         if (operator) ProfileScreen(vm, ::logout, { nav.navigate("operator/location") }, feedback)
                     }
                     composable("operator/location") { if (operator) LocationScreen(vm, feedback) }
+                    composable("rates") {
+                        RatesScreen(checkoutDraft, vm.services) { estimate ->
+                            checkoutDraft = estimate
+                            nav.navigate("pickup") { launchSingleTop = true }
+                        }
+                    }
                     composable("pickup") {
                         val locationState by vm.pickupLocationUiState.collectAsState()
                         PickupScreen(checkoutDraft, vm.outlets, { checkoutDraft = it },

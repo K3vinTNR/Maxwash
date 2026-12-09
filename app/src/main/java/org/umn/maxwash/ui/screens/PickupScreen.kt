@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -150,9 +152,9 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
                     }
                     outlet?.let { Pill("Jam operasional · ${it.openingHours}", WashGreen, Color(0xFFB8F8E0)) }
                 }
-                DropdownMenu(outletMenu, { outletMenu = false }) {
-                    outlets.forEach { item -> DropdownMenuItem(text = { Text(item.name) },
-                        onClick = { onChange(draft.copy(outletId = item.id)); outletMenu = false }, modifier = Modifier.testTag("pickup_outlet_${item.id}")) }
+                if (outletMenu) OutletSheet(outlets, outlet?.id, "pickup_outlet_", { outletMenu = false }) { item ->
+                    onChange(draft.copy(outletId = item.id))
+                    outletMenu = false
                 }
             }
         }
@@ -165,50 +167,57 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
                 onContinue, "pickup_continue", Modifier.fillMaxWidth(), draft.address.isNotBlank() && outlet != null)
         }
     }
-    if (explainLocation) AlertDialog(
-        onDismissRequest = { explainLocation = false }, title = { Text("Isi titik penjemputan") },
-        text = { Text("MAXWASH mengambil lokasi sekali untuk menentukan titik jemput. Saat online, TomTom bisa menyarankan alamat dari titik tersebut. Anda juga bisa mengisi alamat manual.") },
-        confirmButton = { TextButton({ explainLocation = false; permission.request() }, Modifier.testTag("pickup_request_location")) { Text("Lanjutkan") } },
-        dismissButton = { TextButton({ explainLocation = false; editingAddress = true }) { Text("Isi manual") } }
-    )
+    if (explainLocation) WashSheet("Gunakan lokasi saat ini", Icons.Outlined.MyLocation, { explainLocation = false }) {
+        Text("MAXWASH mengambil lokasi sekali untuk menentukan titik jemput. Saat terhubung ke internet, TomTom bisa menyarankan alamat. Kamu bisa memeriksanya sebelum menyimpan.")
+        CheckoutAction("Lanjutkan", { explainLocation = false; permission.request() }, "pickup_request_location",
+            Modifier.fillMaxWidth(), icon = Icons.Outlined.MyLocation)
+        SheetBack({ explainLocation = false; editingAddress = true }, label = "Isi manual")
+    }
     if (editingAddress || deviceLocation != null) key(deviceLocation) {
         fun closeAddress() { editingAddress = false; onClearLocation() }
-        PickupAddressDialog(draft, deviceLocation, ::closeAddress) {
+        PickupAddressSheet(draft, deviceLocation, ::closeAddress) {
             onChange(it)
             closeAddress()
         }
     }
-    if (editingSchedule) AlertDialog(onDismissRequest = { editingSchedule = false }, title = { Text("Jadwal Penjemputan") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1 to "Besok", 2 to "Lusa").forEach { (day, label) ->
-                PICKUP_SLOTS.forEach { slot ->
-                    TextButton({ onChange(draft.copy(pickupDay = day, pickupSlot = slot)); editingSchedule = false }, Modifier.fillMaxWidth()) {
-                        Text("$label, $slot WIB")
+    if (editingSchedule) WashSheet("Jadwal penjemputan", Icons.Outlined.Event, { editingSchedule = false }) {
+        listOf(1 to "Besok", 2 to "Lusa").forEach { (day, label) ->
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PICKUP_SLOTS.forEachIndexed { index, slot ->
+                    SheetChoice("$slot WIB", draft.pickupDay == day && draft.pickupSlot == slot,
+                        Modifier.testTag("pickup_slot_${day}_$index").semantics { contentDescription = "$label, $slot WIB" }) {
+                        onChange(draft.copy(pickupDay = day, pickupSlot = slot))
+                        editingSchedule = false
                     }
                 }
             }
-        } }, confirmButton = { TextButton({ editingSchedule = false }) { Text("Tutup") } })
+        }
+    }
 }
 
 @Composable
-private fun PickupAddressDialog(draft: CheckoutDraft, device: PickupLocationResult.Found?, onDismiss: () -> Unit, onSave: (CheckoutDraft) -> Unit) {
+private fun PickupAddressSheet(draft: CheckoutDraft, device: PickupLocationResult.Found?, onDismiss: () -> Unit, onSave: (CheckoutDraft) -> Unit) {
     var address by rememberSaveable { mutableStateOf(if (device == null) draft.address else device.address.orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(if (device == null) draft.addressNotes else "") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Alamat Penjemputan") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (device != null) {
-                Text(if (device.approximate) "Titik perangkat adalah perkiraan. Pastikan alamat lengkapnya benar."
-                    else "Titik perangkat sudah ditemukan. Periksa alamat sebelum menyimpan.", Modifier.testTag("pickup_device_point"))
-            }
-            WashField(address, { address = it }, "Alamat Lengkap", "pickup_address_input", multiline = true)
-            WashField(notes, { notes = it }, "Patokan / Catatan Driver", "pickup_notes_input", multiline = true)
-        } }, confirmButton = { TextButton({
+    WashSheet("Alamat penjemputan", Icons.Outlined.LocationOn, onDismiss, closeLabel = "Tutup tanpa menyimpan") {
+        if (device != null) {
+            Text(if (device.approximate) "Titik lokasi masih perkiraan. Periksa alamat sebelum menyimpan."
+                else "Lokasi ditemukan. Periksa kembali nomor rumah dan alamatnya.",
+                Modifier.fillMaxWidth().testTag("pickup_device_point")
+                    .background(WashSoftBlue, RoundedCornerShape(12.dp)).padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = WashTeal)
+        }
+        SheetField("Alamat lengkap", "Nama jalan, nomor rumah, kelurahan, dan kota",
+            address, { address = it }, "pickup_address_input", 3)
+        SheetField("Catatan untuk kurir (opsional)", "Misalnya, pagar biru di sebelah minimarket",
+            notes, { notes = it }, "pickup_notes_input", 2)
+        CheckoutAction("Simpan alamat", {
             val nextAddress = address.trim()
             onSave(draft.copy(address = nextAddress, addressNotes = notes.trim(),
                 pickupPoint = device?.point ?: draft.pickupPoint.takeIf { nextAddress == draft.address },
                 pickupFromDevice = device != null || (draft.pickupFromDevice && nextAddress == draft.address)))
-        },
-            Modifier.testTag("pickup_address_save"), enabled = address.isNotBlank()) { Text("Simpan") } },
-        dismissButton = { TextButton(onDismiss) { Text("Batal") } })
+        }, "pickup_address_save", Modifier.fillMaxWidth(), enabled = address.isNotBlank(), icon = Icons.Outlined.Check)
+    }
 }
 

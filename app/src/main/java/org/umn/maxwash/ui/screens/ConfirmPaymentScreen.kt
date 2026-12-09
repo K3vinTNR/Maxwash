@@ -134,7 +134,7 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
                 style = MaterialTheme.typography.labelSmall, color = WashMuted)
         }
     }
-    if (editingPromo) PromoDialog(draft.promoCode, { editingPromo = false }) { code ->
+    if (editingPromo) PromoSheet(draft.promoCode, { editingPromo = false }) { code ->
         onChange(draft.copy(promoCode = code)); editingPromo = false
     }
 }
@@ -151,12 +151,17 @@ private fun BillLine(label: String, amount: String, subtitle: String? = null, co
 }
 
 @Composable
-private fun PromoDialog(initialCode: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun PromoSheet(initialCode: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var code by rememberSaveable { mutableStateOf(initialCode) }
     val valid = code.isBlank() || code.trim().equals("NEWCLEAN5K", true)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Kode Promo") },
-        text = { WashField(code, { code = it }, "Kode Promo", "payment_promo_input",
-            error = if (!valid) "Kode promo tidak tersedia" else null) },
-        confirmButton = { TextButton({ onSave(code.trim().uppercase()) }, Modifier.testTag("payment_promo_save"), enabled = valid) { Text("Terapkan") } },
-        dismissButton = { TextButton(onDismiss) { Text("Batal") } })
+    WashSheet("Kode promo", Icons.Outlined.LocalOffer, onDismiss, closeLabel = "Tutup tanpa menyimpan") {
+        SheetField("Kode voucher", "Masukkan kode promo", code, { code = it }, "payment_promo_input",
+            error = if (!valid) "Kode promo tidak tersedia" else null)
+        if (initialCode.isNotBlank()) {
+            Text("Kosongkan kode untuk menghapus promo dari pesanan ini.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+        }
+        CheckoutAction(if (code.isBlank() && initialCode.isNotBlank()) "Hapus promo" else "Terapkan promo",
+            { onSave(code.trim().uppercase()) }, "payment_promo_save", Modifier.fillMaxWidth(),
+            enabled = valid && (code.isNotBlank() || initialCode.isNotBlank()), icon = Icons.Outlined.Check)
+    }
 }

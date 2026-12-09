@@ -2,6 +2,10 @@ package org.umn.maxwash
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.Intent
+import org.umn.maxwash.data.remote.NotificationDto
+import org.umn.maxwash.nativefeatures.OrderWatchService
+import java.util.UUID
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -17,6 +21,7 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.umn.maxwash.data.CheckoutDraft
+import org.umn.maxwash.ui.components.rupiah
 import org.umn.maxwash.nativefeatures.OrderChannelId
 
 @RunWith(AndroidJUnit4::class)
@@ -32,6 +37,129 @@ class NativeOrderFlowTest {
             app.repository.register("Pelanggan Uji", "081234567888", "native@example.com", "NativePass123", "NativePass123")
         }
     }).around(compose)
+
+    @Test fun estimateCarriesIntoCheckoutWithManualAddress() {
+        await("home_greeting")
+        compose.onNodeWithTag("home_menu_Cek_Tarif").performScrollTo().performClick()
+        await("rates_weight")
+        captureScreen("cek-tarif")
+        val service = runBlocking { app.repository.readData().services.first { it.id == "SVC-003" } }
+        compose.onNodeWithTag("rate_${service.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("rates_weight").performScrollTo().performTextReplacement("101")
+        compose.onNodeWithTag("rates_continue").assertIsNotEnabled()
+        compose.onNodeWithTag("rates_weight").performTextReplacement("2,5")
+        compose.onNodeWithContentDescription("Tambah satu kilogram").performClick()
+        compose.onNodeWithTag("rates_weight").assertTextContains("3,5")
+        compose.onNodeWithContentDescription("Kurangi satu kilogram").performClick()
+        val total = CheckoutDraft(weightInput = "2,5").quote(service).total
+        compose.onNodeWithTag("rates_total").assertTextEquals(rupiah(total))
+        compose.onNodeWithTag("rates_continue").performClick()
+        await("pickup_screen")
+        compose.onNodeWithTag("pickup_edit_address").performScrollTo().performClick()
+        await("pickup_address_input")
+        compose.onNodeWithTag("pickup_address_save").assertIsNotEnabled()
+        captureScreen("alamat-penjemputan")
+        compose.onNodeWithTag("pickup_address_input").performTextReplacement("  Jalan Melati No. 5  ")
+        compose.onNodeWithTag("pickup_notes_input").performTextReplacement("Pagar biru")
+        compose.onNodeWithTag("pickup_address_save").performScrollTo().performClick()
+        compose.onNodeWithTag("pickup_address").assertTextEquals("Jalan Melati No. 5")
+        compose.onNodeWithTag("pickup_edit_address").performScrollTo().performClick()
+        compose.onNodeWithTag("pickup_notes_input").assertTextContains("Pagar biru")
+        compose.onNodeWithTag("pickup_address_input").performTextReplacement("Jangan disimpan")
+        compose.onNodeWithContentDescription("Tutup tanpa menyimpan").performScrollTo().performClick()
+        compose.onNodeWithTag("pickup_address").assertTextEquals("Jalan Melati No. 5")
+        compose.onNodeWithTag("pickup_continue").performClick()
+        await("choose_service_screen")
+        compose.onNodeWithTag("checkout_service_${service.id}").assertIsSelected()
+        compose.onNodeWithTag("checkout_weight").assertTextContains("2,5")
+    }
+
+    @Test fun profileAndCheckoutSheetsSaveAndDismiss() {
+        await("home_greeting")
+        fun node(tag: String) = compose.onNodeWithTag(tag)
+        fun tap(tag: String) = node(tag).performScrollTo().performClick()
+        node("header_profile").performClick()
+        await("edit_profile")
+        tap("edit_profile")
+        captureScreen("edit-profil")
+        node("edit_address").performTextReplacement("Jalan Melati 12")
+        tap("edit_save")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("edit_save").fetchSemanticsNodes().isEmpty() }
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Data diri diperbarui").fetchSemanticsNodes().isEmpty() }
+        tap("profile_fragrance")
+        compose.onNodeWithText("Ocean Breeze").performScrollTo().performClick()
+        node("profile_fragrance").assertTextContains("Ocean Breeze")
+        tap("change_profile_outlet")
+        await("profile_outlet_OUT-002")
+        tap("sheet_close")
+        compose.onNodeWithTag("nav_home").performClick()
+        await("home_greeting")
+        compose.onNodeWithText("Info").performScrollTo().performClick()
+        tap("promo_info_close")
+        tap("home_menu_Layanan")
+        await("pickup_screen")
+        tap("pickup_schedule")
+        captureScreen("jadwal-penjemputan")
+        tap("pickup_slot_2_1")
+        tap("pickup_schedule")
+        node("pickup_slot_2_1").assertIsSelected()
+        tap("sheet_close")
+        tap("pickup_outlet")
+        captureScreen("pilih-outlet")
+        tap("pickup_outlet_OUT-002")
+        node("pickup_continue").assertIsEnabled().performClick()
+        await("choose_service_screen")
+        node("checkout_weight").performScrollTo().performTextReplacement("3")
+        node("service_continue").performClick()
+        await("confirm_payment_screen")
+        tap("payment_edit_promo")
+        node("payment_promo_input").performTextReplacement("SALAH")
+        node("payment_promo_save").assertIsNotEnabled()
+        node("payment_promo_input").performTextReplacement("NEWCLEAN5K")
+        tap("payment_promo_save")
+        tap("payment_edit_promo")
+        node("payment_promo_input").assertTextContains("NEWCLEAN5K")
+        captureScreen("kode-promo")
+        tap("sheet_close")
+    }
+
+    @Test fun editScheduleAndCancelSheetsRequireExplicitConfirmation() {
+        await("home_greeting")
+        runBlocking {
+            app.repository.createCheckoutOrder(CheckoutDraft(address = "Jalan Melati 12", outletId = "OUT-001",
+                serviceId = "SVC-001", weightInput = "2"))
+        }
+        await("home_track")
+        fun tap(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
+        tap("home_track")
+        await("detail_edit_order")
+        tap("detail_edit_order")
+        await("edit_order_schedule")
+        tap("edit_order_schedule")
+        tap("edit_order_schedule_0")
+        compose.onNodeWithTag("save_order_edit").performClick()
+        await("detail_cancel_order")
+        tap("detail_cancel_order")
+        captureScreen("batalkan-pesanan")
+        tap("sheet_close")
+        assertFalse(runBlocking { app.repository.readData().orders.single().isCancelled })
+        tap("detail_cancel_order")
+        tap("confirm_cancel_order")
+        compose.waitUntil(10_000) { runBlocking { app.repository.readData().orders.single().isCancelled } }
+    }
+
+    private fun captureScreen(name: String) {
+        val args = InstrumentationRegistry.getArguments()
+        if (args.getString("captureRates") != "true" && args.getString("captureSheets") != "true") return
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        val image = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(app.getExternalFilesDir("screenshots"), "$name.png").outputStream().use {
+            image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        image.recycle()
+    }
 
     @Test fun deniedAndBlockedLocationOffersSettingsAndManualCheckout() {
         await("home_greeting")
@@ -106,6 +234,48 @@ class NativeOrderFlowTest {
         compose.activityRule.scenario.recreate()
         await("detail_id")
         compose.onNodeWithTag("detail_id").assertTextEquals("#${order.orderCode}")
+    }
+
+    @SdkSuppress(minSdkVersion = 33)
+    @Test fun backgroundWatchPostsSyncedStatusAndOpensItsOrder() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        await("home_greeting")
+        val data = runBlocking {
+            app.repository.createCheckoutOrder(CheckoutDraft(address = "Jalan Uji", outletId = "OUT-001",
+                serviceId = "SVC-001", weightInput = "2"))
+            app.repository.readData()
+        }
+        val uid = requireNotNull(data.customer).id
+        val order = data.orders.single()
+        val now = System.currentTimeMillis()
+        val notice = NotificationDto(UUID.randomUUID().toString(), order.id, uid, UUID.randomUUID().toString(),
+            "Sedang Diproses", "Cucian sedang diproses.", now, now, false, "STATUS_CHANGED", 2)
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        val service = Intent(app, OrderWatchService::class.java).putExtra("owner", uid)
+        val allowUpdate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        app.watchForTest = { owner ->
+            check(owner == uid)
+            allowUpdate.await()
+            val store = app.repository.syncStore
+            store.page(uid, "notifications", 2) { store.saveNotifications(uid, listOf(notice, notice)) }
+            true
+        }
+        try {
+            app.startForegroundService(service)
+            compose.waitUntil(10_000) { OrderWatchService.running.value }
+            compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            allowUpdate.complete(Unit)
+            compose.waitUntil(20_000) { manager.activeNotifications.any { it.tag?.endsWith(notice.id) == true } }
+            val alert = manager.activeNotifications.single { it.tag?.endsWith(notice.id) == true }
+            assertEquals(OrderChannelId, alert.notification.channelId)
+            compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            requireNotNull(alert.notification.contentIntent).send()
+            await("detail_id")
+            compose.onNodeWithTag("detail_id").assertTextEquals("#${order.orderCode}")
+        } finally {
+            app.stopService(service)
+            app.watchForTest = { false }
+        }
     }
 
     private fun await(tag: String, timeout: Long = 20_000L) = compose.waitUntil(timeout) {

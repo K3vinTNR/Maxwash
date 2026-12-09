@@ -3,6 +3,7 @@ package org.umn.maxwash.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -112,7 +113,7 @@ fun OrderDetailsScreen(order: LaundryOrder?, outlet: Outlet?, cancellation: Orde
         return
     }
     if (cancellation != null && !cancellation.saved) {
-        CancelOrderDialog(order, cancellation, onConfirmCancel, onDismissCancel)
+        CancelOrderSheet(order, cancellation, onConfirmCancel, onDismissCancel)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("order_details"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -229,27 +230,21 @@ private fun OrderPickupDetails(order: LaundryOrder, onEdit: () -> Unit, onCancel
 }
 
 @Composable
-private fun CancelOrderDialog(order: LaundryOrder, state: OrderCancelUiState, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Batalkan Pesanan?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (order.canChangePickup) "Pesanan #${order.orderCode} akan dibatalkan. Rincian dan nota tetap tersedia di riwayat."
-                    else "Pembatalan sudah tidak tersedia untuk pesanan ini.")
-                state.error?.let { Text(it, color = WashError) }
-            }
-        },
-        confirmButton = {
-            TextButton(onConfirm, Modifier.testTag("confirm_cancel_order"), enabled = !state.busy && order.canChangePickup,
-                colors = ButtonDefaults.textButtonColors(contentColor = WashError)) {
-                Text(when {
-                    state.busy -> "Menyimpan…"
-                    state.error != null -> "Coba lagi"
-                    else -> "Ya, batalkan"
-                })
-            }
-        },
-        dismissButton = { TextButton(onDismiss, enabled = !state.busy) { Text("Kembali") } }
-    )
+private fun CancelOrderSheet(order: LaundryOrder, state: OrderCancelUiState, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    WashSheet("Batalkan pesanan?", Icons.Outlined.Cancel, onDismiss, busy = state.busy, destructive = true) {
+        Text(if (order.canChangePickup) "Pesanan #${order.orderCode} akan dibatalkan. Rincian dan nota tetap tersedia di riwayat."
+            else "Pembatalan sudah tidak tersedia untuk pesanan ini.")
+        state.error?.let { Text(it, color = WashError) }
+        Button(onConfirm, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("confirm_cancel_order"),
+            shape = RoundedCornerShape(14.dp),
+            enabled = !state.busy && order.canChangePickup,
+            colors = ButtonDefaults.buttonColors(containerColor = WashError)) {
+            Text(when {
+                state.busy -> "Menyimpan…"
+                state.error != null -> "Coba lagi"
+                else -> "Ya, batalkan"
+            })
+        }
+        SheetBack(onDismiss, enabled = !state.busy)
+    }
 }

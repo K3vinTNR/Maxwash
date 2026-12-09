@@ -1,6 +1,9 @@
 package org.umn.maxwash
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Bitmap
+import java.io.File
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -61,13 +64,58 @@ class OperatorFlowTest {
         compose.onNodeWithTag("home_greeting").assertDoesNotExist()
         compose.onNodeWithTag("nav_orders").assertDoesNotExist()
         compose.onNodeWithTag(action).assertIsNotEnabled()
+        compose.onNodeWithTag("sync_status").assertExists()
         assertEquals(0, writes.get())
         compose.runOnIdle { app.syncStatus.value = SyncStatus(SyncStage.SYNCED) }
-        compose.onNodeWithTag(action).assertIsEnabled().performClick()
+        compose.onNodeWithTag("sync_status").assertDoesNotExist()
+        compose.onNodeWithTag(action).performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("sheet_close").performClick()
+        assertEquals(0, writes.get())
+        compose.onNodeWithTag(action).performScrollTo().performClick()
+        if (InstrumentationRegistry.getArguments().getString("captureSheets") == "true") {
+            compose.waitForIdle()
+            val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            File(app.getExternalFilesDir("screenshots"), "status-operator.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            image.recycle()
+        }
         compose.onNodeWithTag("operator_confirm").performClick()
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Sedang Diproses").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("Sedang Diproses", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         val result = runBlocking { app.repository.operatorOrders.order(uid, row.id) }
         assertEquals(LaundryStatus.PROCESSING, result.status)
+        compose.onNodeWithTag("operator_orders").performScrollToIndex(0)
+        compose.onNodeWithTag("operator_refresh").assertIsEnabled()
+        compose.onNodeWithText("Tandai selesai diproses").assertExists()
         assertEquals(1, writes.get())
+    }
+
+    @Test fun stageFiltersSearchAndCompletedOrders() {
+        val processing = row.copy(id = UUID.randomUUID().toString(), orderCode = "MW-2408",
+            status = "PROCESSING", pickedUpAt = created, syncVersion = 7, createdAt = created - 1000)
+        val ready = processing.copy(id = UUID.randomUUID().toString(), orderCode = "MW-2407",
+            status = "READY", syncVersion = 8, createdAt = created - 2000)
+        val done = ready.copy(id = UUID.randomUUID().toString(), orderCode = "MW-2406",
+            status = "COLLECTED", syncVersion = 9, createdAt = created - 3000)
+        runBlocking { app.repository.operatorOrders.save(uid, listOf(processing, ready, done)) }
+        app.syncStatus.value = SyncStatus(SyncStage.SYNCED)
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Pesanan aktif (3)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("sync_status").assertDoesNotExist()
+        if (InstrumentationRegistry.getArguments().getString("captureOperator") == "true") {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(app.getExternalFilesDir("screenshots"), "operator.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        compose.onNodeWithTag("operator_filter_READY").performClick()
+        compose.onNodeWithText(ready.orderCode).assertExists()
+        compose.onNodeWithText(row.orderCode).assertDoesNotExist()
+        compose.onNodeWithTag("operator_scope").performClick()
+        compose.onNodeWithTag("operator_scope").performClick()
+        compose.onNodeWithTag("operator_search").performTextInput("2406")
+        compose.onNodeWithText(done.orderCode).assertExists()
+        compose.onNodeWithTag("operator_advance_${done.id}").assertDoesNotExist()
     }
 }

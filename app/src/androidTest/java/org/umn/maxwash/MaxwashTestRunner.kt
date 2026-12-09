@@ -24,6 +24,8 @@ import org.umn.maxwash.data.sync.SyncStatus
 class TestMaxwashApplication : MaxwashApplication() {
     override val syncEnabled = false
     override val syncStatus = MutableStateFlow<SyncStatus?>(null)
+    var watchForTest: suspend (String) -> Boolean = { false }
+    override suspend fun watchOrders(owner: String?): Boolean = owner?.let { watchForTest(it) } ?: false
     internal var advanceOperatorForTest: suspend (String, String, LaundryStatus) -> OperatorOrderDto = { _, _, _ ->
         error("Operator test response was not configured.")
     }

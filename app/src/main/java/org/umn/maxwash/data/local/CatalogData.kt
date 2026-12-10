@@ -23,12 +23,15 @@ class CatalogData(context: Context) {
     }
 }
 
-// Older installations and servers can still supply the original catalog address.
-// Leave subsequent address edits and historical receipt snapshots intact.
-internal fun OutletEntity.withCurrentAddress(): OutletEntity =
-    if (id == "OUT-001" && address == "Jl. Kasuari No. 14, Bintaro, Tangerang Selatan")
-        copy(address = "Jl. Sukamulya 4, Kota Tangerang")
-    else this
+// Correct only the former catalog values, preserving later edits and receipt snapshots.
+internal fun OutletEntity.withCurrentCatalogDetails(): OutletEntity {
+    if (id != "OUT-001") return this
+    return copy(
+        name = if (name == "MAXWASH Bintaro Sektor 7") "MAXWASH Sukamulya" else name,
+        address = if (address == "Jl. Kasuari No. 14, Bintaro, Tangerang Selatan")
+            "Jl. Sukamulya 4, Kota Tangerang" else address
+    )
+}
 
 data class Catalog(
     val outlets: List<OutletEntity>, val services: List<ServiceEntity>,

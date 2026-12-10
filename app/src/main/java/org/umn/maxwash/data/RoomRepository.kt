@@ -33,7 +33,7 @@ class RoomRepository(
                 dao.insertMetadata(MetadataEntity("initialized", "1"))
             } else {
                 val corrections = dao.allOutlets().mapNotNull { cached ->
-                    cached.withCurrentAddress().takeIf { it != cached }
+                    cached.withCurrentCatalogDetails().takeIf { it != cached }
                 }
                 if (corrections.isNotEmpty()) dao.saveOutlets(corrections)
             }

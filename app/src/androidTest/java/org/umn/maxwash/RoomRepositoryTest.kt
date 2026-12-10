@@ -71,19 +71,23 @@ class RoomRepositoryTest {
         it.getInt(0)
     }
 
-    @Test fun bintaroAddressSurvivesUpgradeAndSyncFromOlderCatalog() = runBlocking {
+    @Test fun sukamulyaDetailsSurviveUpgradeAndSyncFromOlderCatalog() = runBlocking {
         val dao = database.dao()
         val outlet = dao.allOutlets().single { it.id == "OUT-001" }
         val current = "Jl. Sukamulya 4, Kota Tangerang"
         val old = "Jl. Kasuari No. 14, Bintaro, Tangerang Selatan"
+        val oldName = "MAXWASH Bintaro Sektor 7"
+        assertEquals("MAXWASH Sukamulya", outlet.name)
         assertEquals(current, outlet.address)
-        dao.saveOutlets(listOf(outlet.copy(address = old)))
+        dao.saveOutlets(listOf(outlet.copy(name = oldName, address = old)))
         reopen()
         suspend fun address() = database.dao().allOutlets().single { it.id == outlet.id }.address
+        assertEquals("MAXWASH Sukamulya", database.dao().allOutlets().single { it.id == outlet.id }.name)
         assertEquals(current, address())
-        val remote = org.umn.maxwash.data.remote.OutletDto(outlet.id, outlet.name, old,
+        val remote = org.umn.maxwash.data.remote.OutletDto(outlet.id, oldName, old,
             outlet.distanceKm, outlet.openingHours, true, 1L)
         repository.syncStore.saveOutlets(listOf(remote))
+        assertEquals("MAXWASH Sukamulya", database.dao().allOutlets().single { it.id == outlet.id }.name)
         assertEquals(current, address())
         repository.syncStore.saveOutlets(listOf(remote.copy(address = "Alamat baru", syncVersion = 2L)))
         reopen()

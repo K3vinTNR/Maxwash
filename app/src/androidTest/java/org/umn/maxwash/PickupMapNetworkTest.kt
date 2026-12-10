@@ -41,7 +41,7 @@ class PickupMapNetworkTest {
         compose.setContent {
             MaxwashTheme {
                 Surface(Modifier.safeDrawingPadding(), color = WashBackground) {
-                    val outlet = Outlet("OUT-001", "MAXWASH Bintaro Sektor 7",
+                    val outlet = Outlet("OUT-001", "MAXWASH Sukamulya",
                         "Jl. Sukamulya 4, Kota Tangerang", 1.2, "08:00–21:00")
                     PickupScreen(
                         CheckoutDraft(address = "Jl. Senopati No. 42, Kebayoran Baru, Jakarta Selatan", outletId = outlet.id),

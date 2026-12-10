@@ -12,8 +12,8 @@ class MaxwashUnitTest {
         }
     }
 
-    @Test fun bintaroDestinationStaysFixedWhenTheAddressChanges() {
-        val outlet = Outlet("OUT-001", "Bintaro", "Alamat baru", 0.0, "")
+    @Test fun sukamulyaDestinationStaysFixedWhenTheAddressChanges() {
+        val outlet = Outlet("OUT-001", "MAXWASH Sukamulya", "Alamat baru", 0.0, "")
         val pin = requireNotNull(outlet.fixedMapPoint)
         assertEquals(-(6 + 10 / 60.0 + 40.7 / 3600), pin.latitude, 0.0000001)
         assertEquals(106 + 37 / 60.0 + 55.7 / 3600, pin.longitude, 0.0000001)

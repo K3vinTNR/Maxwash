@@ -160,7 +160,7 @@ class MaxwashFlowTest {
             val order = dao.orderRow(activeOrderId)!!
             dao.saveOrders(listOf(order.copy(pickupAddress = "Alamat khusus pesanan", pickupLat = -6.1779722, pickupLng = 106.6321389)))
         }
-        app.mapLookup = { error("Saved pickup and fixed Bintaro coordinates must bypass geocoding") }
+        app.mapLookup = { error("Saved pickup and fixed Sukamulya coordinates must bypass geocoding") }
         login()
         compose.onNodeWithTag("nav_orders").performClick()
         awaitTag("detail_outlet_map")
@@ -371,7 +371,7 @@ class MaxwashFlowTest {
     @Test fun pickupMapUpdatesRouteWhenOutletChangesAndOpensDirections() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
         app.mapLookup = { org.umn.maxwash.data.MapPoint(-6.23, when {
-            it.contains("Sukamulya") -> error("Bintaro must use the fixed pin")
+            it.contains("Sukamulya") -> error("Sukamulya must use the fixed pin")
             it.contains("Senopati") -> 106.80
             else -> 106.81
         }) }

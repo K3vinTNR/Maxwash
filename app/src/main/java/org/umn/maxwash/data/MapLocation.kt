@@ -15,12 +15,12 @@ data class RoadRoute(val meters: Int, val points: List<MapPoint>) {
         else String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f km", meters / 1000.0)
 }
 
-// MAXWASH Bintaro Sektor 7, 6°10′40.7″S 106°37′55.7″E.
+// MAXWASH Sukamulya, 6°10′40.7″S 106°37′55.7″E.
 // Match the catalog ID so edits to the display address never move the destination.
-private val bintaroPoint = MapPoint(-6.1779722, 106.6321389)
+private val sukamulyaPoint = MapPoint(-6.1779722, 106.6321389)
 
 val Outlet.fixedMapPoint: MapPoint?
-    get() = if (id == "OUT-001") bintaroPoint else null
+    get() = if (id == "OUT-001") sukamulyaPoint else null
 
 fun interface AddressLocator {
     suspend fun locate(address: String): MapPoint?

@@ -150,7 +150,7 @@ internal class RoomSyncStore(private val local: MaxwashLocalDataSource) {
         if (maxVersion > cursor(uid, table)) dao.saveMetadata(MetadataEntity(syncCursorKey(uid, table), maxVersion.toString()))
     }
 
-    suspend fun saveOutlets(items: List<OutletDto>) = dao.saveOutlets(items.map { it.toEntity() })
+    suspend fun saveOutlets(items: List<OutletDto>) = dao.saveOutlets(items.map { it.toEntity().withCurrentAddress() })
     suspend fun saveServices(items: List<ServiceDto>) = dao.saveServices(items.map { it.toEntity() })
     suspend fun saveFragrances(items: List<FragranceDto>) = dao.saveFragrances(items.map { it.toEntity() })
     suspend fun savePromotions(items: List<PromotionDto>) = dao.savePromotions(items.map { it.toEntity() })

@@ -51,6 +51,24 @@ class TomTomClientTest {
         assertNull(TomTomAddressLocator(offline).locate("Senopati"))
     }
 
+    @Test fun routeUsesRoadDistanceAndOrderedGeometry() {
+        val start = MapPoint(-6.23, 106.81)
+        val end = MapPoint(-6.25, 106.80)
+        val client = TomTomClient("test-key", MapHttpTransport { url, headers ->
+            assertTrue(url.contains("/calculateRoute/-6.23,106.81:-6.25,106.8/json?"))
+            assertFalse(url.contains("test-key"))
+            assertEquals("test-key", headers["TomTom-Api-Key"])
+            response("""{"routes":[{"summary":{"lengthInMeters":3993},"legs":[{"points":[
+                {"latitude":-6.23,"longitude":106.81},{"latitude":-6.24,"longitude":106.82},
+                {"latitude":-6.25,"longitude":106.8}]}]}]}""")
+        })
+        assertEquals(RoadRoute(3993, listOf(start, MapPoint(-6.24, 106.82), end)), client.route(start, end))
+        listOf("{}", "bad", """{"routes":[]}""",
+            """{"routes":[{"summary":{"lengthInMeters":20},"legs":[{"points":[]}]}]}""").forEach { body ->
+            assertNull(TomTomClient("test-key", MapHttpTransport { _, _ -> response(body) }).route(start, end))
+        }
+    }
+
     @Test fun tileCredentialsOnlyGoToApprovedTomTomRequests() {
         var requests = 0
         val client = TomTomClient("test-key", MapHttpTransport { url, headers ->

@@ -23,6 +23,13 @@ class CatalogData(context: Context) {
     }
 }
 
+// Older installations and servers can still supply the original catalog address.
+// Leave subsequent address edits and historical receipt snapshots intact.
+internal fun OutletEntity.withCurrentAddress(): OutletEntity =
+    if (id == "OUT-001" && address == "Jl. Kasuari No. 14, Bintaro, Tangerang Selatan")
+        copy(address = "Jl. Sukamulya 4, Kota Tangerang")
+    else this
+
 data class Catalog(
     val outlets: List<OutletEntity>, val services: List<ServiceEntity>,
     val fragrances: List<FragranceEntity>, val promotions: List<PromotionEntity>

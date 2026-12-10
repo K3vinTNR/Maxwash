@@ -1,10 +1,7 @@
 package org.umn.maxwash.ui.screens
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
-import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -57,17 +54,12 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
             onChange(draft.copy(collection = CollectionMethod.PICKUP))
         }
     }
-    fun openMap(address: String) {
-        if (address.isBlank()) { feedback("Tambahkan alamat terlebih dahulu."); return }
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com/maps/search/?api=1&query=${Uri.encode(address)}".toUri())) }
-        catch (_: ActivityNotFoundException) { feedback("Aplikasi peta atau browser belum tersedia.") }
-    }
     Column(Modifier.fillMaxSize().testTag("pickup_screen")) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Spacer(Modifier.height(12.dp))
-            PickupMap(draft.address, outlet?.address.orEmpty(), outlet?.name ?: "Pilih Outlet", true, ::openMap, feedback,
-                devicePoint = draft.pickupPoint.takeIf { draft.pickupFromDevice }) { address, point ->
+            PickupMap(draft.address, outlet, feedback,
+                savedPoint = draft.pickupPoint) { address, point ->
                 if (!draft.pickupFromDevice && address == draft.address.trim()) onChange(draft.copy(pickupPoint = point))
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
@@ -168,7 +160,7 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
         }
     }
     if (explainLocation) WashSheet("Gunakan lokasi saat ini", Icons.Outlined.MyLocation, { explainLocation = false }) {
-        Text("MAXWASH mengambil lokasi sekali untuk menentukan titik jemput. Saat terhubung ke internet, TomTom bisa menyarankan alamat. Kamu bisa memeriksanya sebelum menyimpan.")
+        Text("MAXWASH mengambil lokasi sekali untuk menentukan titik jemput. TomTom menggunakan titik ini untuk mencari alamat dan menghitung rute ke outlet. Kamu bisa memeriksanya sebelum menyimpan.")
         CheckoutAction("Lanjutkan", { explainLocation = false; permission.request() }, "pickup_request_location",
             Modifier.fillMaxWidth(), icon = Icons.Outlined.MyLocation)
         SheetBack({ explainLocation = false; editingAddress = true }, label = "Isi manual")

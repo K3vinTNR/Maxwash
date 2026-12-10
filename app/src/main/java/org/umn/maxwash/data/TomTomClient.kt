@@ -45,6 +45,27 @@ class TomTomClient(private val apiKey: String, private val transport: MapHttpTra
         } catch (_: JSONException) { return null }
     }
 
+    fun route(origin: MapPoint, destination: MapPoint, preferShortRoute: Boolean = false): RoadRoute? {
+        if (!isConfigured) return null
+        // Keep the distance estimate independent of live congestion for fixed outlets.
+        val options = if (preferShortRoute) "&routeType=short&traffic=historical" else ""
+        val url = "https://api.tomtom.com/maps/orbis/routing/calculateRoute/" +
+            "${origin.coordinates}:${destination.coordinates}/json?travelMode=car&routeRepresentation=polyline$options"
+        val response = transport.get(url, headers("application/json"))
+        if (response.status != 200) return null
+        return try {
+            val route = JSONObject(response.body.toString(Charsets.UTF_8)).getJSONArray("routes").getJSONObject(0)
+            val meters = route.getJSONObject("summary").getInt("lengthInMeters")
+            val leg = route.getJSONArray("legs").getJSONObject(0).getJSONArray("points")
+            val points = List(leg.length()) { index ->
+                val point = leg.getJSONObject(index)
+                MapPoint(point.getDouble("latitude"), point.getDouble("longitude"))
+            }
+            if (meters >= 0 && points.size >= 2) RoadRoute(meters, points) else null
+        } catch (_: JSONException) { null }
+        catch (_: IllegalArgumentException) { null }
+    }
+
     fun reverseGeocode(point: MapPoint): String? {
         if (!isConfigured) return null
         val response = transport.get("https://api.tomtom.com/maps/orbis/places/reverseGeocode" +

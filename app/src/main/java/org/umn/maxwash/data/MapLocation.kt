@@ -1,27 +1,29 @@
 package org.umn.maxwash.data
 
-/** Coordinates returned by an address provider, never an assumed customer/GPS position. */
+/** Validated coordinates from a saved address, device, or map provider. */
 data class MapPoint(val latitude: Double, val longitude: Double) {
     init {
         require(latitude.isFinite() && latitude in -90.0..90.0)
         require(longitude.isFinite() && longitude in -180.0..180.0)
     }
 
-    fun embeddedMapUrl(): String {
-        val mapLatitude = latitude.coerceIn(-85.04612878, 85.04612878)
-        val south = mapLatitude - .005
-        val north = mapLatitude + .005
-        val west = (longitude - .008).coerceAtLeast(-180.0)
-        val east = (longitude + .008).coerceAtMost(180.0)
-        return MAP_DOCUMENT_URL +
-            "?bbox=$west,$south,$east,$north&marker=$latitude,$longitude"
-    }
+    val coordinates get() = "$latitude,$longitude"
 }
+
+data class RoadRoute(val meters: Int, val points: List<MapPoint>) {
+    val distanceLabel: String get() = if (meters < 1000) "$meters m"
+        else String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f km", meters / 1000.0)
+}
+
+// MAXWASH Bintaro Sektor 7, 6°10′40.7″S 106°37′55.7″E.
+// Match the catalog ID so edits to the display address never move the destination.
+private val bintaroPoint = MapPoint(-6.1779722, 106.6321389)
+
+val Outlet.fixedMapPoint: MapPoint?
+    get() = if (id == "OUT-001") bintaroPoint else null
 
 fun interface AddressLocator {
     suspend fun locate(address: String): MapPoint?
 }
 
-// A real overview with no pin when the user has not supplied a resolvable address.
-private const val MAP_DOCUMENT_URL = "https://appassets.androidplatform.net/map/pickup.html"
-const val INDONESIA_MAP_URL = "$MAP_DOCUMENT_URL?bbox=94.5,-11.5,141.5,6.5"
+const val MAP_DOCUMENT_URL = "https://appassets.androidplatform.net/map/pickup.html"

@@ -71,6 +71,25 @@ class RoomRepositoryTest {
         it.getInt(0)
     }
 
+    @Test fun bintaroAddressSurvivesUpgradeAndSyncFromOlderCatalog() = runBlocking {
+        val dao = database.dao()
+        val outlet = dao.allOutlets().single { it.id == "OUT-001" }
+        val current = "Jl. Sukamulya 4, Kota Tangerang"
+        val old = "Jl. Kasuari No. 14, Bintaro, Tangerang Selatan"
+        assertEquals(current, outlet.address)
+        dao.saveOutlets(listOf(outlet.copy(address = old)))
+        reopen()
+        suspend fun address() = database.dao().allOutlets().single { it.id == outlet.id }.address
+        assertEquals(current, address())
+        val remote = org.umn.maxwash.data.remote.OutletDto(outlet.id, outlet.name, old,
+            outlet.distanceKm, outlet.openingHours, true, 1L)
+        repository.syncStore.saveOutlets(listOf(remote))
+        assertEquals(current, address())
+        repository.syncStore.saveOutlets(listOf(remote.copy(address = "Alamat baru", syncVersion = 2L)))
+        reopen()
+        assertEquals("Alamat baru", address())
+    }
+
     @Test fun bootstrapImportsOnlyCatalogAndNeverCreatesAccountsOrOrders() = runBlocking {
         val initial = repository.readData()
         assertNull(initial.customer)

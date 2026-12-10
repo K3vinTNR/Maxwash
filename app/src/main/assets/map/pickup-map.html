@@ -9,11 +9,10 @@
   <style>
     html, body, #map { height:100vh; width:100vw; margin:0; padding:0; }
     body { background:#edf2f5; }
-    .pickup-pin span { display:block; width:25px; height:25px; background:#006b97;
-      border:2px solid white; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
-      box-shadow:0 2px 6px #0005; }
-    .pickup-pin span:after { content:''; position:absolute; width:8px; height:8px;
-      border-radius:50%; background:white; top:8px; left:8px; }
+    .pickup-pin span { display:grid; place-items:center; width:28px; height:28px; background:#006b97;
+      border:3px solid white; border-radius:50%; color:white; font:bold 16px sans-serif;
+      box-shadow:0 2px 6px #0006; }
+    .outlet-pin span { background:#08775c; }
     .leaflet-control-attribution { font-size:10px; margin-right:12px!important;
       margin-bottom:6px!important; border-radius:3px; }
     #credits { position:absolute; bottom:28px; right:12px; z-index:1000; max-width:80vw;
@@ -23,7 +22,7 @@
   </style>
 </head>
 <body>
-  <div id="map" aria-label="Peta alamat penjemputan atau outlet"></div>
+  <div id="map" aria-label="Rute dari titik jemput ke outlet"></div>
   <details id="credits">
     <summary>Informasi peta TomTom</summary>
     <p>© TomTom. All rights reserved. This material is proprietary and the subject of copyright protection,
@@ -39,16 +38,34 @@
   <script>/*LEAFLET_JS*/</script>
   <script>
     window.maxwashMapState = 'loading';
-    const params = new URLSearchParams(location.search);
-    const bounds = params.get('bbox').split(',').map(Number);
     const map = L.map('map', { zoomControl:false, zoomAnimation:false, fadeAnimation:false });
     L.control.zoom({ zoomInTitle:'Perbesar peta', zoomOutTitle:'Perkecil peta' }).addTo(map);
-    const viewport = [[bounds[1], bounds[0]], [bounds[3], bounds[2]]];
-    // WebView can execute scripts before Compose has laid out the native view.
+    const overlays = L.featureGroup().addTo(map);
+    let viewport;
     function resizeMap() {
       map.invalidateSize({ pan:false });
-      if (map.getSize().x > 0 && map.getSize().y > 0) map.fitBounds(viewport);
+      if (viewport && map.getSize().x > 0 && map.getSize().y > 0) {
+        map.fitBounds(viewport, { paddingTopLeft:[48,38], paddingBottomRight:[38,66], maxZoom:16, animate:false });
+      }
     }
+    window.showRoute = function(start, end, road) {
+      overlays.clearLayers();
+      if (road.length > 1) {
+        L.polyline(road, {color:'white', weight:8, interactive:false}).addTo(overlays);
+        L.polyline(road, {className:'road-route', color:'#1369d4', weight:5, interactive:false}).addTo(overlays);
+      }
+      function pin(point, letter, title, offset) {
+        L.marker(point, { title, icon:L.divIcon({
+          className:'pickup-pin' + (letter === 'B' ? ' outlet-pin' : ''),
+          html:'<span>' + letter + '</span>', iconSize:[34,34], iconAnchor:[17+offset,17]
+        }) }).bindPopup(title).addTo(overlays);
+      }
+      const same = start && end && start[0] === end[0] && start[1] === end[1];
+      if (start) pin(start, 'A', 'A · Titik jemput', same ? 17 : 0);
+      if (end) pin(end, 'B', 'B · Outlet', same ? -17 : 0);
+      viewport = start || end ? overlays.getBounds() : [[-11.5,94.5],[6.5,141.5]];
+      resizeMap();
+    };
     window.maxwashResizeMap = resizeMap;
     window.addEventListener('resize', resizeMap);
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeMap).observe(document.getElementById('map'));
@@ -67,12 +84,6 @@
         window.maxwashMapState = 'ready';
     });
     tiles.addTo(map);
-    if (params.has('marker')) {
-      const point = params.get('marker').split(',').map(Number);
-      L.marker(point, { title:'Titik dari pencarian alamat', icon:L.divIcon({
-        className:'pickup-pin', html:'<span></span>', iconSize:[29,36], iconAnchor:[14,36]
-      }) }).addTo(map);
-    }
   </script>
 </body>
 </html>

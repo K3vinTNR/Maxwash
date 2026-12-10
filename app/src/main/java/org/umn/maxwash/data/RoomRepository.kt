@@ -31,6 +31,11 @@ class RoomRepository(
                 dao.savePromotions(catalog.promotions)
                 if (dao.session() == null) dao.saveSession(SessionEntity())
                 dao.insertMetadata(MetadataEntity("initialized", "1"))
+            } else {
+                val corrections = dao.allOutlets().mapNotNull { cached ->
+                    cached.withCurrentAddress().takeIf { it != cached }
+                }
+                if (corrections.isNotEmpty()) dao.saveOutlets(corrections)
             }
             // Older installs identify the bundled account by metadata, even after profile edits.
             dao.metadata("demoCustomerId")?.let { id ->

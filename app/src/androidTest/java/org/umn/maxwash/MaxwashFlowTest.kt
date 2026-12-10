@@ -153,8 +153,35 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("nav_profile").performClick()
         compose.onNodeWithTag("profile_name").assertTextEquals("Budi Santoso")
     }
+    @Test fun activeOrderMapUsesSavedPickupInsteadOfProfileAddress() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
+        runBlocking {
+            val dao = app.database.dao()
+            val order = dao.orderRow(activeOrderId)!!
+            dao.saveOrders(listOf(order.copy(pickupAddress = "Alamat khusus pesanan", pickupLat = -6.1779722, pickupLng = 106.6321389)))
+        }
+        app.mapLookup = { error("Saved pickup and fixed Bintaro coordinates must bypass geocoding") }
+        login()
+        compose.onNodeWithTag("nav_orders").performClick()
+        awaitTag("detail_outlet_map")
+        compose.onNodeWithTag("detail_outlet_map").performScrollTo().performClick()
+        awaitText("Alamat khusus pesanan")
+        awaitText("0 m")
+        compose.activityRule.scenario.recreate()
+        awaitText("Alamat khusus pesanan")
+        awaitText("0 m")
+    }
+
     @Test fun locationSelectionAndDirectionOpenMaps() {
-        login(); compose.onNodeWithText("Lokasi", useUnmergedTree = true).performScrollTo().performClick(); capture("laundry-location")
+        login()
+        compose.onNodeWithTag("home_menu_Lokasi").assertDoesNotExist()
+        listOf("Layanan", "Cek_Tarif", "Nota_Digital").forEach {
+            compose.onNodeWithTag("home_menu_$it").performScrollTo().assertHasClickAction()
+        }
+        capture("home-three-menus")
+        compose.onNodeWithTag("nav_profile").performClick()
+        compose.onNodeWithText("Lihat lokasi outlet").performScrollTo().performClick()
+        awaitTag("location_outlet")
         compose.onNodeWithTag("outlet_OUT-002").performScrollTo().performClick()
         awaitText("MAXWASH Senopati")
         compose.onNodeWithTag("location_outlet").assertTextEquals("MAXWASH Senopati")
@@ -341,36 +368,50 @@ class MaxwashFlowTest {
         awaitTag("pickup_address")
     }
 
-    @Test fun pickupMapSwitchesAddressAndOutletAndOpensExternalMap() {
+    @Test fun pickupMapUpdatesRouteWhenOutletChangesAndOpensDirections() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
+        app.mapLookup = { org.umn.maxwash.data.MapPoint(-6.23, when {
+            it.contains("Sukamulya") -> error("Bintaro must use the fixed pin")
+            it.contains("Senopati") -> 106.80
+            else -> 106.81
+        }) }
+        app.mapClient = org.umn.maxwash.data.TomTomClient("fixture", org.umn.maxwash.data.MapHttpTransport { url, _ ->
+            if ("/routing/" in url) {
+                val meters = when {
+                    url.contains("-6.23,106.81:-6.1779722,106.6321389/") &&
+                        url.contains("routeType=short") && url.contains("traffic=historical") -> 12400
+                    url.contains("-6.23,106.81:-6.23,106.8/") -> 950
+                    else -> error("Unexpected route destination or options")
+                }
+                val body = """{"routes":[{"summary":{"lengthInMeters":$meters},"legs":[{"points":[
+                    {"latitude":-6.23,"longitude":106.81},{"latitude":-6.23,"longitude":106.8}]}]}]}"""
+                org.umn.maxwash.data.MapHttpResponse(200, "application/json", body.toByteArray())
+            } else org.umn.maxwash.data.MapHttpResponse(503, "text/plain", byteArrayOf())
+        })
         login()
         compose.onNodeWithTag("home_menu_Layanan").performScrollTo().performClick()
-        awaitTag("pickup_map")
-        awaitText("Titik dari pencarian alamat. Periksa lokasi di peta.")
-        compose.onNodeWithTag("pickup_map_address").assertIsSelected()
-        compose.onNodeWithTag("pickup_map_target").assertTextEquals("Alamat Penjemputan")
-        compose.onNodeWithTag("pickup_map_outlet").performScrollTo().performClick()
-        compose.onNodeWithTag("pickup_map_outlet").assertIsSelected()
-        compose.onNodeWithTag("pickup_map_target").assertTextEquals("MAXWASH Bintaro Sektor 7")
+        awaitText("12,4 km")
+        compose.onNodeWithTag("pickup_map_target").assertDoesNotExist()
+        compose.onNodeWithText("Titik jemput").assertDoesNotExist()
         compose.onNodeWithTag("pickup_outlet").performScrollTo().performClick()
         compose.onNodeWithTag("pickup_outlet_OUT-002").performClick()
-        compose.onNodeWithTag("pickup_map_target").performScrollTo().assertTextEquals("MAXWASH Senopati")
+        compose.onNodeWithTag("pickup_outlet").performScrollTo().assertTextContains("MAXWASH Senopati")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val filter = IntentFilter(Intent.ACTION_VIEW).apply {
             addDataScheme("https")
             addDataAuthority("www.google.com", null)
-            addDataPath("/maps/search/", PatternMatcher.PATTERN_LITERAL)
+            addDataPath("/maps/dir/", PatternMatcher.PATTERN_LITERAL)
         }
         val monitor = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(Activity.RESULT_OK, null), true)
         try {
-            compose.onNodeWithTag("pickup_open_map").performClick()
+            awaitText("950 m")
+            compose.onNodeWithTag("pickup_open_map").performScrollTo().performClick()
             compose.waitForIdle()
             org.junit.Assert.assertEquals(1, monitor.hits)
         } finally { instrumentation.removeMonitor(monitor) }
-        compose.onNodeWithTag("pickup_map_address").performScrollTo().performClick()
         compose.activityRule.scenario.recreate()
-        awaitTag("pickup_map")
-        compose.onNodeWithTag("pickup_map_address").assertIsSelected()
-        compose.onNodeWithTag("pickup_map_target").assertTextEquals("Alamat Penjemputan")
+        awaitText("950 m")
+        compose.onNodeWithTag("pickup_outlet").assertTextContains("MAXWASH Senopati")
     }
 
     @Test fun unresolvedPickupAddressKeepsNavigationAvailable() {
@@ -379,8 +420,8 @@ class MaxwashFlowTest {
         login()
         compose.onNodeWithTag("home_menu_Layanan").performScrollTo().performClick()
         awaitTag("pickup_map")
-        awaitText("Lokasi alamat belum tersedia. Periksa alamat atau coba lagi.")
-        compose.onNodeWithTag("pickup_map_status").assertTextEquals("Lokasi alamat belum tersedia. Periksa alamat atau coba lagi.")
+        awaitText("Titik jemput belum ditemukan. Periksa alamat atau gunakan lokasi Anda.")
+        compose.onNodeWithTag("pickup_map_status").assertTextEquals("Titik jemput belum ditemukan. Periksa alamat atau gunakan lokasi Anda.")
         compose.onNodeWithTag("pickup_continue").assertIsEnabled().performClick()
         awaitTag("choose_service_screen")
         org.junit.Assert.assertEquals(2, runBlocking { app.repository.readData().orders.size })

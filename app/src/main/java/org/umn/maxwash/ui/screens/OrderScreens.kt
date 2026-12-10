@@ -132,7 +132,7 @@ fun OrderTrackingScreen(vm: MaxwashViewModel, orderId: String?, onNewOrder: () -
     val cancelState by vm.orderCancelUiState.collectAsState()
     key(order.id) {
         OrderDetailsScreen(order, vm.outlet(order.outletId), cancelState?.takeIf { it.orderId == order.id },
-            onLocation = { onLocation(order.outletId) }, onReceipt = onReceipt, onEdit = { onEdit(order.id) },
+            onLocation = { onLocation(order.id) }, onReceipt = onReceipt, onEdit = { onEdit(order.id) },
             onCancel = { vm.requestOrderCancellation(order.id) }, onConfirmCancel = vm::confirmOrderCancellation,
             onDismissCancel = vm::dismissOrderCancellation, active = active, onSelect = { selectedId = it })
     }
@@ -182,7 +182,7 @@ private fun OrderDetailsScreen(order: LaundryOrder, outlet: Outlet?, cancellatio
                 }
             }
             Text("Diterima: ${order.date}", style = MaterialTheme.typography.bodySmall, color = WashMuted)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onLocation)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onLocation).testTag("detail_outlet_map")) {
                 Icon(Icons.Outlined.Storefront, null, Modifier.size(18.dp), tint = WashTeal)
                 Text("  ${outlet?.name.orEmpty()}", style = MaterialTheme.typography.bodySmall)
             }

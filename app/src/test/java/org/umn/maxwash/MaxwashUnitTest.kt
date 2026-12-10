@@ -6,27 +6,27 @@ import org.umn.maxwash.data.*
 
 
 class MaxwashUnitTest {
-    @Test fun mapCoordinatesRejectInvalidValuesAndProduceNonemptyBoundsAtWorldEdges() {
+    @Test fun mapCoordinatesRejectInvalidValues() {
         listOf(Double.NaN to 0.0, Double.POSITIVE_INFINITY to 0.0, 91.0 to 0.0, 0.0 to 181.0).forEach { (lat, lon) ->
             assertTrue(runCatching { MapPoint(lat, lon) }.isFailure)
         }
-        listOf(MapPoint(90.0, 180.0), MapPoint(-90.0, -180.0)).forEach { point ->
-            val bounds = java.net.URI(point.embeddedMapUrl()).query.substringAfter("bbox=").substringBefore('&').split(',').map(String::toDouble)
-            assertTrue(bounds[0] < bounds[2])
-            assertTrue(bounds[1] < bounds[3])
-            assertTrue(bounds[0] >= -180.0 && bounds[2] <= 180.0)
-        }
     }
 
-    @Test fun mapUrlsKeepCoordinatesInDecimalFormatAndOverviewHasNoAssumedPin() {
-        val previousLocale = java.util.Locale.getDefault()
-        try {
-            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("id-ID"))
-            val url = MapPoint(-6.23, 106.81).embeddedMapUrl()
-            assertEquals("appassets.androidplatform.net", java.net.URI(url).host)
-            assertTrue(url.endsWith("&marker=-6.23,106.81"))
-            assertFalse(INDONESIA_MAP_URL.contains("marker="))
-        } finally { java.util.Locale.setDefault(previousLocale) }
+    @Test fun bintaroDestinationStaysFixedWhenTheAddressChanges() {
+        val outlet = Outlet("OUT-001", "Bintaro", "Alamat baru", 0.0, "")
+        val pin = requireNotNull(outlet.fixedMapPoint)
+        assertEquals(-(6 + 10 / 60.0 + 40.7 / 3600), pin.latitude, 0.0000001)
+        assertEquals(106 + 37 / 60.0 + 55.7 / 3600, pin.longitude, 0.0000001)
+        assertEquals(pin, outlet.copy(address = "").fixedMapPoint)
+        assertNull(outlet.copy(id = "OUT-002").fixedMapPoint)
+    }
+
+    @Test fun routeDistanceUsesIndonesianUnitsWhileCoordinatesStayDecimal() {
+        val points = listOf(MapPoint(-6.23, 106.81), MapPoint(-6.24, 106.82))
+        assertEquals("-6.23,106.81", points.first().coordinates)
+        assertEquals("950 m", RoadRoute(950, points).distanceLabel)
+        assertEquals("1,0 km", RoadRoute(1000, points).distanceLabel)
+        assertEquals("12,4 km", RoadRoute(12390, points).distanceLabel)
     }
 
     @Test fun requiredFieldsCannotBeEmpty() {

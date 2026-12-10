@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.umn.maxwash.ui.MaxwashViewModel
@@ -23,8 +24,7 @@ import org.umn.maxwash.ui.components.*
 import org.umn.maxwash.ui.theme.*
 
 @Composable
-fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (String) -> Unit,
-    onLocation: () -> Unit) {
+fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (String) -> Unit) {
     val customer = vm.customer ?: return
     var promoId by rememberSaveable { mutableStateOf<String?>(null) }
     vm.promotions.find { it.id == promoId }?.let { promotion ->
@@ -64,19 +64,27 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
         } else WashCard {
             EmptyState("Belum ada pesanan aktif", "Pilih layanan cucian melalui menu Layanan.", Modifier.testTag("home_orders_empty"))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Menu Utama", style = MaterialTheme.typography.titleSmall)
-            TextButton({ navigate("history") }) { Text("Semua Pesanan") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf(Triple("Layanan", Icons.Outlined.LocalLaundryService, { navigate("pickup") }),
-                Triple("Cek Tarif", Icons.Outlined.Calculate, { navigate("rates") }),
-                Triple("Nota Digital", Icons.AutoMirrored.Outlined.ReceiptLong, { navigate("receipts") }),
-                Triple("Lokasi", Icons.Outlined.LocationOn, onLocation)).forEach { (label, icon, action) ->
-                Column(Modifier.weight(1f).clickable(onClick = action).padding(4.dp).testTag("home_menu_${label.replace(' ', '_')}"), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconTile(icon, Modifier.size(56.dp), Color.White)
-                    Text(label, style = MaterialTheme.typography.labelMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Menu Utama", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton({ navigate("history") }) { Text("Semua Pesanan") }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    Triple("Layanan", Icons.Outlined.LocalLaundryService, "pickup"),
+                    Triple("Cek Tarif", Icons.Outlined.Calculate, "rates"),
+                    Triple("Nota Digital", Icons.AutoMirrored.Outlined.ReceiptLong, "receipts")
+                ).forEach { (label, icon, route) ->
+                    Surface(onClick = { navigate(route) }, shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp,
+                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("home_menu_${label.replace(' ', '_')}")) {
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(icon, null, Modifier.size(26.dp), tint = WashTeal)
+                            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             }
         }

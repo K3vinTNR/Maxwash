@@ -119,9 +119,11 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
     } }
     fun details(id: String) { nav.navigate("orders/$id") }
     fun receipt(id: String) { nav.navigate("receipts/$id") { launchSingleTop = true } }
-    fun orderLocation(outletId: String) {
-        vm.selectOutlet(outletId)
+    fun orderLocation(orderId: String) {
+        val order = vm.order(orderId) ?: return
+        vm.selectOutlet(order.outletId)
         nav.navigate("location")
+        nav.currentBackStackEntry?.savedStateHandle?.set("sourceOrderId", orderId)
     }
     fun editOrder(id: String) {
         vm.openOrderEditor(id, reset = true)
@@ -230,7 +232,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                 NavHost(nav, startDestination, modifier = Modifier.padding(padding).imePadding()) {
                     composable("login") { LoginScreen(vm, { vm.clearAuthNotice(); nav.navigate("register") }) }
                     composable("register") { RegisterScreen(vm, { vm.clearAuthNotice(); nav.popBackStack() }) }
-                    composable("home") { HomeScreen(vm, ::details, ::topNavigate) { nav.navigate("location") } }
+                    composable("home") { HomeScreen(vm, ::details, ::topNavigate) }
                     composable("operator") {
                         val account = vm.customer?.takeIf { it.role == AccountRole.OPERATOR } ?: return@composable
                         val operatorVm: OperatorViewModel = viewModel()
@@ -297,7 +299,9 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                     composable("receipts/{orderId}", arguments = listOf(navArgument("orderId") { type = NavType.StringType })) { backStack ->
                         DigitalReceiptsScreen(vm, backStack.arguments?.getString("orderId"), { topNavigate("receipts") }, feedback)
                     }
-                    composable("location") { LocationScreen(vm, feedback) }
+                    composable("location") { entry ->
+                        LocationScreen(vm, feedback, vm.order(entry.savedStateHandle.get<String>("sourceOrderId")))
+                    }
                     composable("profile") { ProfileScreen(vm, ::logout, { nav.navigate("location") }, feedback) }
                     composable("notifications") { NotificationsScreen(vm, ::details, { topNavigate("profile") }) }
                 }

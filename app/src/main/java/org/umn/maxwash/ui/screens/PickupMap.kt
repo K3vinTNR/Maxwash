@@ -23,7 +23,9 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import org.umn.maxwash.MaxwashApplication
-import org.umn.maxwash.data.INDONESIA_MAP_URL
+import org.umn.maxwash.data.MAP_DOCUMENT_URL
+import org.umn.maxwash.data.RoadRoute
+import org.umn.maxwash.data.Outlet
+import org.umn.maxwash.data.fixedMapPoint
 import org.umn.maxwash.data.MapPoint
 import org.umn.maxwash.data.TomTomClient
 import java.io.ByteArrayInputStream
@@ -42,107 +47,131 @@ import org.umn.maxwash.ui.theme.*
 
 private enum class MapLoad { LOADING, READY, FAILED }
 
+private data class Lookup(val point: MapPoint? = null, val loading: Boolean = false)
+
 @Composable
-fun PickupMap(address: String, outletAddress: String, outletName: String, pickup: Boolean,
-    onOpenMap: (String) -> Unit, feedback: (String) -> Unit, devicePoint: MapPoint? = null,
+private fun resolvePoint(address: String, saved: MapPoint?, enabled: Boolean, retry: Int): Lookup {
+    val locator = (LocalContext.current.applicationContext as MaxwashApplication).addressLocator
+    if (saved != null || !enabled || address.isBlank()) return Lookup(saved)
+    var result by remember(address, retry) { mutableStateOf(Lookup(loading = true)) }
+    LaunchedEffect(address, retry) { result = Lookup(locator.locate(address.trim())) }
+    return result
+}
+
+@Composable
+fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
+    savedPoint: MapPoint? = null, directionTag: String = "pickup_open_map",
     onPickupLocation: ((String, MapPoint) -> Unit)? = null) {
     val context = LocalContext.current
-    val application = context.applicationContext as MaxwashApplication
-    val locator = application.addressLocator
-    val tomTom = application.tomTomClient
+    val tomTom = (context.applicationContext as MaxwashApplication).tomTomClient
     val configured = tomTom.isConfigured
-    var showOutlet by rememberSaveable(pickup) { mutableStateOf(!pickup) }
     var retry by remember { mutableIntStateOf(0) }
-    val target = (if (showOutlet) outletAddress else address).trim()
-    val label = if (showOutlet) outletName else "Alamat Penjemputan"
-    val currentDevicePoint = devicePoint.takeUnless { showOutlet }
-    var resolvedPoint by remember(target, showOutlet) { mutableStateOf<MapPoint?>(null) }
-    val point = currentDevicePoint ?: resolvedPoint
-    var locating by remember(target) { mutableStateOf(configured && target.isNotBlank()) }
-    var pageLoad by remember { mutableStateOf(MapLoad.LOADING) }
-    val pickupLocation by rememberUpdatedState(onPickupLocation)
-
-    LaunchedEffect(target, retry, showOutlet, currentDevicePoint) {
-        resolvedPoint = null
-        locating = currentDevicePoint == null && configured && target.isNotBlank()
-        if (locating) {
-            val resolved = locator.locate(target)
-            resolvedPoint = resolved
-            if (!showOutlet && resolved != null) pickupLocation?.invoke(target, resolved)
-        }
-        locating = false
+    val pickup = resolvePoint(address, savedPoint, configured, retry)
+    val outletAddress = outlet?.address.orEmpty()
+    val fixedPoint = outlet?.fixedMapPoint
+    val outletLookup = resolvePoint(outletAddress, fixedPoint, configured, retry)
+    val start = pickup.point
+    val end = outletLookup.point
+    val hasDestination = end != null || outletAddress.isNotBlank()
+    val savePoint by rememberUpdatedState(onPickupLocation)
+    LaunchedEffect(address, start) {
+        if (savedPoint == null && start != null) savePoint?.invoke(address.trim(), start)
     }
-    val mapUrl = point?.embeddedMapUrl() ?: INDONESIA_MAP_URL
+    val preferShortRoute = fixedPoint != null
+    var route by remember(start, end, preferShortRoute, retry) { mutableStateOf<RoadRoute?>(null) }
+    var routing by remember(start, end, preferShortRoute, retry) { mutableStateOf(configured && start != null && end != null) }
+    LaunchedEffect(start, end, preferShortRoute, retry) {
+        if (configured && start != null && end != null) {
+            route = if (start == end) RoadRoute(0, emptyList()) else try {
+                runInterruptible(Dispatchers.IO) { tomTom.route(start, end, preferShortRoute) }
+            } catch (_: IOException) { null }
+            routing = false
+        }
+    }
+    val road = route
+    val loading = pickup.loading || outletLookup.loading || routing
+    var pageLoad by remember(retry) { mutableStateOf(MapLoad.LOADING) }
+    val status = when {
+        !configured -> "Petunjuk arah tetap bisa dibuka di Google Maps."
+        address.isBlank() && start == null -> "Isi alamat atau gunakan lokasi Anda untuk melihat rute."
+        !hasDestination -> "Pilih outlet untuk melihat rute."
+        loading -> "Mencari rute ke outlet…"
+        start == null -> "Titik jemput belum ditemukan. Periksa alamat atau gunakan lokasi Anda."
+        end == null -> "Lokasi outlet belum ditemukan."
+        start == end -> "Titik jemput dan outlet berada di titik peta yang sama."
+        road == null -> "Rute jalan belum tersedia. Coba lagi atau buka Google Maps."
+        else -> "Perkiraan jarak berkendara. Periksa kedua titik di peta."
+    }
 
     Column(Modifier.fillMaxWidth().testTag("pickup_map_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (pickup) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !showOutlet, onClick = { showOutlet = false }, label = { Text("Alamat Anda") },
-                modifier = Modifier.testTag("pickup_map_address"))
-            FilterChip(selected = showOutlet, onClick = { showOutlet = true }, label = { Text("Outlet") },
-                modifier = Modifier.testTag("pickup_map_outlet"))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Rute ke outlet", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (road != null) Text(road.distanceLabel, Modifier.testTag("route_distance"),
+                style = MaterialTheme.typography.titleLarge, color = WashTeal)
         }
-        Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(24.dp)).background(WashSoftBlue)) {
-            // Keep the provider's map controls and attribution unobstructed.
-            if (configured) key(mapUrl, retry) {
-                EmbeddedMap(mapUrl, tomTom, Modifier.fillMaxSize().testTag("pickup_map"),
+        Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(20.dp)).background(WashSoftBlue)) {
+            if (configured && (start != null || end != null || !loading)) key(retry) {
+                val script = remember(start, end, road) {
+                    // Only validated numbers enter JavaScript. Keep geometry out of URLs.
+                    val points = road?.points.orEmpty().joinToString(",") { "[${it.coordinates}]" }
+                    val from = start?.let { "[${it.coordinates}]" }
+                    val to = end?.let { "[${it.coordinates}]" }
+                    "window.showRoute($from,$to,[$points])"
+                }
+                EmbeddedMap(script, tomTom, Modifier.fillMaxSize().testTag("pickup_map"),
                     onLoad = { pageLoad = it }, feedback = feedback)
             }
             if (!configured || pageLoad != MapLoad.READY) Column(
                 Modifier.fillMaxSize().background(WashSoftBlue).testTag("pickup_map_placeholder"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (!configured) {
-                    Icon(Icons.Outlined.Map, null, Modifier.size(32.dp), tint = WashTeal)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Peta belum tersedia", style = MaterialTheme.typography.titleSmall)
-                    Text("Anda tetap dapat melanjutkan memilih layanan.", color = WashMuted,
-                        style = MaterialTheme.typography.bodySmall)
-                } else if (pageLoad == MapLoad.LOADING) {
+                if (configured && pageLoad == MapLoad.LOADING) {
                     CircularProgressIndicator(Modifier.size(28.dp), color = WashTeal, strokeWidth = 3.dp)
                     Spacer(Modifier.height(10.dp))
                     Text("Memuat peta…", color = WashMuted, style = MaterialTheme.typography.bodySmall)
                 } else {
                     Icon(Icons.Outlined.Map, null, Modifier.size(32.dp), tint = WashTeal)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Peta belum dapat dimuat", style = MaterialTheme.typography.titleSmall)
-                    Text("Periksa koneksi atau coba lagi nanti.", color = WashMuted, style = MaterialTheme.typography.bodySmall)
-                    TextButton({ retry++ }, Modifier.testTag("pickup_map_retry")) { Text("Coba Lagi") }
+                    Text(if (configured) "Peta belum dapat dimuat" else "Peta belum tersedia",
+                        style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = WashNavy,
-                    modifier = Modifier.testTag("pickup_map_target"))
-                Text(when {
-                    currentDevicePoint != null -> "Titik dari lokasi perangkat."
-                    !configured -> "Peta belum tersedia saat ini."
-                    locating -> "Mencari lokasi alamat…"
-                    target.isBlank() -> "Tambahkan alamat untuk menampilkan titik."
-                    point != null -> "Titik dari pencarian alamat. Periksa lokasi di peta."
-                    else -> "Lokasi alamat belum tersedia. Periksa alamat atau coba lagi."
-                }, style = MaterialTheme.typography.bodySmall, color = WashMuted,
-                    modifier = Modifier.testTag("pickup_map_status"))
+        Text(status, Modifier.testTag("pickup_map_status"), style = MaterialTheme.typography.bodySmall, color = WashMuted)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (configured && (pageLoad == MapLoad.FAILED ||
+                    (!loading && road == null && address.isNotBlank() && hasDestination))) {
+                TextButton({ retry++ }, Modifier.testTag("pickup_map_retry")) { Text("Coba Lagi") }
             }
-            IconButton({ onOpenMap(target) }, Modifier.testTag("pickup_open_map"), enabled = target.isNotBlank()) {
-                Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Buka alamat ini di Maps", tint = WashTeal)
+            Spacer(Modifier.weight(1f))
+            TextButton({
+                val origin = start?.coordinates ?: address.trim()
+                val destination = end?.coordinates ?: outletAddress.trim()
+                val uri = "https://www.google.com/maps/dir/".toUri().buildUpon()
+                    .appendQueryParameter("api", "1")
+                    .apply { if (origin.isNotBlank()) appendQueryParameter("origin", origin) }
+                    .appendQueryParameter("destination", destination)
+                    .appendQueryParameter("travelmode", "driving").build()
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                catch (_: ActivityNotFoundException) { feedback("Aplikasi peta atau browser belum tersedia.") }
+            }, Modifier.testTag(directionTag), enabled = hasDestination) {
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Buka Google Maps")
             }
-        }
-        if (configured && !locating && target.isNotBlank() && point == null && pageLoad != MapLoad.FAILED) {
-            TextButton({ retry++ }, Modifier.testTag("pickup_map_locate_retry")) { Text("Cari Lokasi Lagi") }
         }
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled") // Bundled renderer + native TomTom tile requests; no JS bridge.
 @Composable
-private fun EmbeddedMap(url: String, tomTom: TomTomClient, modifier: Modifier = Modifier,
+private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier = Modifier,
     onLoad: (MapLoad) -> Unit, feedback: (String) -> Unit) {
-    var failed by remember(url) { mutableStateOf(false) }
-    var finished by remember(url) { mutableStateOf(false) }
+    var failed by remember() { mutableStateOf(false) }
+    var finished by remember() { mutableStateOf(false) }
+    var documentReady by remember { mutableStateOf(false) }
     val viewReference = remember { arrayOfNulls<WebView>(1) }
     val currentOnLoad by rememberUpdatedState(onLoad)
     val currentFeedback by rememberUpdatedState(feedback)
-    LaunchedEffect(url) {
+    LaunchedEffect(Unit) {
         currentOnLoad(MapLoad.LOADING)
         repeat(40) {
             delay(500)
@@ -158,6 +187,9 @@ private fun EmbeddedMap(url: String, tomTom: TomTomClient, modifier: Modifier = 
             failed = true
             currentOnLoad(MapLoad.FAILED)
         }
+    }
+    LaunchedEffect(documentReady, script) {
+        if (documentReady) viewReference[0]?.evaluateJavascript(script, null)
     }
     AndroidView(modifier = modifier, factory = { context ->
         EmbeddedMapView(context).apply {
@@ -185,6 +217,7 @@ private fun EmbeddedMap(url: String, tomTom: TomTomClient, modifier: Modifier = 
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     currentOnLoad(MapLoad.LOADING)
                 }
+                override fun onPageFinished(view: WebView, url: String?) { documentReady = true }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                     handler.cancel()
                     fail()
@@ -212,8 +245,7 @@ private fun EmbeddedMap(url: String, tomTom: TomTomClient, modifier: Modifier = 
             val html = context.assets.open("map/pickup-map.html").bufferedReader().use { it.readText() }
                 .replace("/*LEAFLET_CSS*/", context.assets.open("map/leaflet.css").bufferedReader().use { it.readText() })
                 .replace("/*LEAFLET_JS*/", context.assets.open("map/leaflet.js").bufferedReader().use { it.readText() })
-            // A local HTTPS origin supplies only the numeric viewport/marker, never credentials.
-            loadDataWithBaseURL(url, html, "text/html", "UTF-8", null)
+            loadDataWithBaseURL(MAP_DOCUMENT_URL, html, "text/html", "UTF-8", null)
         }
     }, onRelease = { view ->
         viewReference[0] = null

@@ -143,6 +143,8 @@ internal class SupabaseHttp(private val config: SupabaseConfig, private val clie
             reason == "ORDER_STATUS_FINAL" -> "Pesanan sudah berada pada tahap terakhir."
             code == "PGRST202" && error?.message?.contains("maxwash_operator_orders") == true ->
                 "Terapkan migrasi Operator pada Supabase sebelum membuka antrean."
+            code == "PGRST202" && error?.message?.contains("maxwash_operator_order_details") == true ->
+                "Terapkan migrasi rincian Operator pada Supabase untuk membuka rincian pesanan."
             status == 429 -> "Terlalu banyak percobaan. Coba lagi beberapa saat."
             status == 401 || status == 403 -> "Akses ditolak. Silakan masuk kembali."
             status >= 500 -> "Layanan Supabase sedang bermasalah. Coba lagi."

@@ -247,8 +247,10 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                         OperatorScreen(panel.takeIf { it.uid == account.id } ?: OperatorUiState(), syncStatus,
                             serviceName = { id -> vm.services.find { it.id == id }?.name ?: id },
                             outletName = { id -> vm.outlet(id)?.name ?: id },
-                            onSearch = operatorVm::search, onSelect = operatorVm::selectOrder,
-                            onDismiss = operatorVm::dismissConfirmation, onAdvance = operatorVm::advance, onRetry = operatorVm::retry)
+                            onSelect = operatorVm::selectOrder,
+                            onDismiss = operatorVm::dismissConfirmation, onAdvance = operatorVm::advance,
+                            onOpenDetails = operatorVm::openDetails, onDismissDetails = operatorVm::dismissDetails,
+                            onRetry = operatorVm::retry)
                     }
                     composable("operator/profile") {
                         if (operator) ProfileScreen(vm, ::logout, { nav.navigate("operator/location") }, feedback)

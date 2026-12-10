@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.runner.AndroidJUnitRunner
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.umn.maxwash.data.LaundryStatus
+import org.umn.maxwash.data.OperatorOrderDetails
 import org.umn.maxwash.data.OperatorOrderRepository
 import org.umn.maxwash.data.RoomRepository
 import org.umn.maxwash.data.AddressLocator
@@ -29,8 +30,13 @@ class TestMaxwashApplication : MaxwashApplication() {
     internal var advanceOperatorForTest: suspend (String, String, LaundryStatus) -> OperatorOrderDto = { _, _, _ ->
         error("Operator test response was not configured.")
     }
+    internal var operatorDetailsForTest: suspend (String, String) -> OperatorOrderDetails = { _, _ ->
+        error("Operator details test response was not configured.")
+    }
     internal override val operatorRepository by lazy {
-        OperatorOrderRepository(repository.operatorOrders, { uid, id, status -> advanceOperatorForTest(uid, id, status) }, {})
+        OperatorOrderRepository(repository.operatorOrders,
+            advanceRemote = { uid, id, status -> advanceOperatorForTest(uid, id, status) },
+            detailsRemote = { uid, id -> operatorDetailsForTest(uid, id) }, scheduleSync = {})
     }
     // UI fixtures never make billable network requests; a separate test uses the live provider.
     var mapClient = offlineMapClient()

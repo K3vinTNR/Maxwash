@@ -7,6 +7,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import org.umn.maxwash.data.auth.AccountSession
 import org.umn.maxwash.data.LaundryStatus
+import org.umn.maxwash.data.OperatorOrderDetails
+import org.umn.maxwash.data.OperatorSummary
 
 @Serializable
 private data class MutationRequest(
@@ -60,6 +62,13 @@ internal class SupabaseRemoteDataSource(private val http: SupabaseHttp) {
     suspend fun operatorOrders(session: AccountSession, after: Long): List<OperatorOrderDto> =
         http.read("/rest/v1/rpc/maxwash_operator_orders", HttpMethod.Post, token = session.accessToken,
             jsonBody = supabaseJson.encodeToString(OperatorPageRequest(after)))
+
+    suspend fun operatorSummary(session: AccountSession): OperatorSummary =
+        http.read("/rest/v1/rpc/maxwash_operator_summary", token = session.accessToken)
+
+    suspend fun operatorOrderDetails(session: AccountSession, id: String): OperatorOrderDetails =
+        http.read("/rest/v1/rpc/maxwash_operator_order_details", token = session.accessToken,
+            query = mapOf("p_order_id" to id))
 
     suspend fun advanceOrder(session: AccountSession, id: String, expected: LaundryStatus): OperatorOrderDto =
         http.read("/rest/v1/rpc/maxwash_advance_order", HttpMethod.Post, token = session.accessToken,

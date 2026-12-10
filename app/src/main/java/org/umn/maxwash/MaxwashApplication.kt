@@ -65,9 +65,14 @@ open class MaxwashApplication : Application() {
     }
     open val accountAuth: AccountAuth get() = authRepository
     internal open val operatorRepository by lazy {
-        OperatorOrderRepository(repository.operatorOrders, { uid, id, expected ->
-            authRepository.withAuthorizedSession(uid) { session -> remoteDataSource.advanceOrder(session, id, expected) }
-        }, ::queuedForSync)
+        OperatorOrderRepository(repository.operatorOrders,
+            advanceRemote = { uid, id, expected ->
+                authRepository.withAuthorizedSession(uid) { session -> remoteDataSource.advanceOrder(session, id, expected) }
+            },
+            detailsRemote = { uid, id ->
+                authRepository.withAuthorizedSession(uid) { session -> remoteDataSource.operatorOrderDetails(session, id) }
+            },
+            scheduleSync = ::queuedForSync)
     }
     protected open val syncEnabled: Boolean get() = true
     private val disabledSyncStatus = MutableStateFlow<SyncStatus?>(null)

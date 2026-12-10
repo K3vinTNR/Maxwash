@@ -39,12 +39,6 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
     var saving by remember { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var linking by remember(customer.id) { mutableStateOf(false) }
-    var fragrance by rememberSaveable(customer.id) { mutableStateOf(customer.fragrance) }
-    var notes by rememberSaveable(customer.id) { mutableStateOf(customer.notes) }
-    var notifications by rememberSaveable(customer.id) { mutableStateOf(customer.notificationEnabled) }
-    var fragranceMenu by remember { mutableStateOf(false) }
-    var choosingOutlet by rememberSaveable { mutableStateOf(false) }
-    val outlet = vm.outlet(customer.outletId)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         ProfileIdentityCard(customer)
         ProfileCard {
@@ -65,78 +59,96 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
             ProfileDivider()
             ProfileRow(Icons.Outlined.LocationOn, "Alamat", customer.address.ifBlank { "Belum diisi" })
         }
-        ProfileCard {
-            ProfileSectionHeader(Icons.Outlined.Tune, "Preferensi Layanan", "Sesuaikan perawatan cucian Anda")
-            Text("Aroma Parfum Favorit", style = MaterialTheme.typography.labelMedium, color = WashMuted)
-            Box(Modifier.fillMaxWidth()) {
-                Surface(color = WashBackground, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, WashBorder)) {
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !saving) { fragranceMenu = true }
-                        .padding(14.dp).testTag("profile_fragrance"), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.Spa, null, Modifier.size(20.dp), tint = WashTeal)
-                        Text(fragrance.ifBlank { "Pilih aroma parfum" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Icon(Icons.Outlined.ExpandMore, "Pilih aroma parfum", tint = WashMuted)
+        if (customer.role == AccountRole.CUSTOMER) {
+            var fragrance by rememberSaveable(customer.id) { mutableStateOf(customer.fragrance) }
+            var notes by rememberSaveable(customer.id) { mutableStateOf(customer.notes) }
+            var notifications by rememberSaveable(customer.id) { mutableStateOf(customer.notificationEnabled) }
+            var fragranceMenu by remember { mutableStateOf(false) }
+            var choosingOutlet by rememberSaveable { mutableStateOf(false) }
+            val outlet = vm.outlet(customer.outletId)
+            ProfileCard {
+                ProfileSectionHeader(Icons.Outlined.Tune, "Preferensi Layanan", "Sesuaikan perawatan cucian Anda")
+                Text("Aroma Parfum Favorit", style = MaterialTheme.typography.labelMedium, color = WashMuted)
+                Box(Modifier.fillMaxWidth()) {
+                    Surface(color = WashBackground, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, WashBorder)) {
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !saving) { fragranceMenu = true }
+                            .padding(14.dp).testTag("profile_fragrance"), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Outlined.Spa, null, Modifier.size(20.dp), tint = WashTeal)
+                            Text(fragrance.ifBlank { "Pilih aroma parfum" }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Icon(Icons.Outlined.ExpandMore, "Pilih aroma parfum", tint = WashMuted)
+                        }
                     }
-                }
-                if (fragranceMenu) WashSheet("Aroma parfum favorit", Icons.Outlined.Spa, { fragranceMenu = false }) {
-                    if (vm.fragrances.isEmpty()) Text("Belum ada pilihan aroma.", color = WashMuted)
-                    vm.fragrances.forEach { value ->
-                        SheetChoice(value, fragrance == value) {
-                            fragrance = value
-                            fragranceMenu = false
+                    if (fragranceMenu) WashSheet("Aroma parfum favorit", Icons.Outlined.Spa, { fragranceMenu = false }) {
+                        if (vm.fragrances.isEmpty()) Text("Belum ada pilihan aroma.", color = WashMuted)
+                        vm.fragrances.forEach { value ->
+                            SheetChoice(value, fragrance == value) {
+                                fragrance = value
+                                fragranceMenu = false
+                            }
                         }
                     }
                 }
-            }
-            WashField(notes, { notes = it }, "Catatan Khusus Tetap", "profile_notes", multiline = true, enabled = !saving)
-            Text("Tambahkan catatan agar layanan sesuai kebutuhan.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
-            Surface(color = Color(0xFFF5F8FB), shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ProfileIcon(Icons.Outlined.NotificationsNone, background = Color.White)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Update Status Laundry", style = MaterialTheme.typography.titleSmall)
-                        Text("Preferensi pembaruan pesanan", style = MaterialTheme.typography.bodySmall, color = WashMuted)
-                    }
-                    Switch(notifications, { notifications = it }, Modifier.testTag("profile_notifications"), enabled = !saving)
-                }
-            }
-        }
-        ProfileCard {
-            ProfileSectionHeader(Icons.Outlined.Storefront, "Outlet Langganan", "Outlet pilihan untuk cucian Anda") {
-                TextButton({ choosingOutlet = true }, Modifier.testTag("change_profile_outlet"),
-                    enabled = !saving && vm.outlets.isNotEmpty()) { Text("Ganti") }
-            }
-            Text(outlet?.name ?: "Belum dipilih", style = MaterialTheme.typography.titleMedium)
-            if (outlet != null) {
-                Text(outlet.address, style = MaterialTheme.typography.bodySmall, color = WashMuted)
-                Surface(color = Color(0xFFEBF6F0), shape = RoundedCornerShape(8.dp)) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Outlined.Schedule, null, Modifier.size(15.dp), tint = WashGreen)
-                        Text(outlet.openingHours, color = WashGreen, style = MaterialTheme.typography.labelMedium)
+                WashField(notes, { notes = it }, "Catatan Khusus Tetap", "profile_notes", multiline = true, enabled = !saving)
+                Text("Tambahkan catatan agar layanan sesuai kebutuhan.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                Surface(color = Color(0xFFF5F8FB), shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfileIcon(Icons.Outlined.NotificationsNone, background = Color.White)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Update Status Laundry", style = MaterialTheme.typography.titleSmall)
+                            Text("Preferensi pembaruan pesanan", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                        }
+                        Switch(notifications, { notifications = it }, Modifier.testTag("profile_notifications"), enabled = !saving)
                     }
                 }
             }
-            HorizontalDivider(color = WashBorder)
-            TextButton({ vm.selectOutlet(customer.outletId); onLocation() },
-                Modifier.align(Alignment.End), enabled = customer.outletId.isNotBlank(), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("Lihat lokasi outlet", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
+            ProfileCard {
+                ProfileSectionHeader(Icons.Outlined.Storefront, "Outlet Langganan", "Outlet pilihan untuk cucian Anda") {
+                    TextButton({ choosingOutlet = true }, Modifier.testTag("change_profile_outlet"),
+                        enabled = !saving && vm.outlets.isNotEmpty()) { Text("Ganti") }
+                }
+                Text(outlet?.name ?: "Belum dipilih", style = MaterialTheme.typography.titleMedium)
+                if (outlet != null) {
+                    Text(outlet.address, style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                    Surface(color = Color(0xFFEBF6F0), shape = RoundedCornerShape(8.dp)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Outlined.Schedule, null, Modifier.size(15.dp), tint = WashGreen)
+                            Text(outlet.openingHours, color = WashGreen, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                HorizontalDivider(color = WashBorder)
+                TextButton({ vm.selectOutlet(customer.outletId); onLocation() },
+                    Modifier.align(Alignment.End), enabled = customer.outletId.isNotBlank(), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("Lihat lokasi outlet", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
+                }
             }
-        }
-        Button({
-            saving = true
-            scope.launch(Dispatchers.Main.immediate) {
-                if (vm.updateProfile(customer.copy(fragrance = fragrance, notes = notes, notificationEnabled = notifications))) feedback("Perubahan profil disimpan")
-                saving = false
+            Button({
+                saving = true
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (vm.updateProfile(customer.copy(fragrance = fragrance, notes = notes, notificationEnabled = notifications))) feedback("Perubahan profil disimpan")
+                    saving = false
+                }
+            }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_preferences"), enabled = !saving,
+                shape = RoundedCornerShape(14.dp), elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)) {
+                Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (saving) "Menyimpan…" else "Simpan Perubahan", style = MaterialTheme.typography.labelLarge)
             }
-        }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_preferences"), enabled = !saving,
-            shape = RoundedCornerShape(14.dp), elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)) {
-            Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (saving) "Menyimpan…" else "Simpan Perubahan", style = MaterialTheme.typography.labelLarge)
+            if (choosingOutlet) OutletSheet(vm.outlets, customer.outletId, "profile_outlet_", { choosingOutlet = false }) { next ->
+                choosingOutlet = false
+                if (next.id != customer.outletId) {
+                    saving = true
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (vm.updateProfile(customer.copy(outletId = next.id))) feedback("Outlet langganan diubah")
+                        saving = false
+                    }
+                }
+            }
         }
         if (vm.canLinkLegacy) {
             TextButton({ linking = true }, Modifier.align(Alignment.CenterHorizontally).testTag("link_legacy"),
@@ -147,16 +159,6 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
             Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp)); Text(" Keluar dari Akun")
         }
         Text("Laundry Pintar & Praktis", Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = WashMuted, textAlign = TextAlign.Center)
-    }
-    if (choosingOutlet) OutletSheet(vm.outlets, customer.outletId, "profile_outlet_", { choosingOutlet = false }) { next ->
-        choosingOutlet = false
-        if (next.id != customer.outletId) {
-            saving = true
-            scope.launch(Dispatchers.Main.immediate) {
-                if (vm.updateProfile(customer.copy(outletId = next.id))) feedback("Outlet langganan diubah")
-                saving = false
-            }
-        }
     }
     if (editing) EditProfileSheet(customer, saving, { editing = false }) {
         if (!saving) {

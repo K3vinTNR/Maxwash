@@ -202,6 +202,7 @@ class MaxwashFlowTest {
     }
     @Test fun profileEditsPreferencesAndLogoutWithoutQrDemo() {
         login(); compose.onNodeWithTag("nav_profile").performClick(); capture("profile")
+        compose.onNodeWithText("Outlet Langganan").assertExists()
         compose.onNodeWithTag("open_qr").assertDoesNotExist()
         compose.onNodeWithTag("customer_qr").assertDoesNotExist()
         compose.onNodeWithTag("edit_profile").performClick()

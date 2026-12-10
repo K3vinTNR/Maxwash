@@ -122,6 +122,7 @@ internal class SyncEngine(
                 local.operatorOrders.save(uid, it)
             }
             local.operatorOrders.markLoaded(uid)
+            local.operatorOrders.saveSummary(uid, authorized(uid, remote::operatorSummary))
             return
         }
         pullPages(uid, "orders", remote::orders, OrderDto::syncVersion) { local.saveOrders(uid, it) }

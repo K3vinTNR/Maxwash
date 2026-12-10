@@ -2,13 +2,16 @@ package org.umn.maxwash.data.local
 
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
 import org.umn.maxwash.data.AccountRole
 import org.umn.maxwash.data.LaundryStatus
 import org.umn.maxwash.data.OperatorOrder
 import org.umn.maxwash.data.OperatorQueue
+import org.umn.maxwash.data.OperatorSummary
 import org.umn.maxwash.data.auth.SupabaseAuthRepository
 import org.umn.maxwash.data.remote.OperatorOrderDto
 import org.umn.maxwash.data.remote.SupabaseFailure
+import org.umn.maxwash.data.remote.supabaseJson
 
 internal const val OperatorOrdersTable = "operator_orders"
 internal fun syncCursorKey(uid: String, table: String) = "sync-cursor:$uid:$table"
@@ -20,7 +23,8 @@ internal class OperatorOrderStore(private val local: MaxwashLocalDataSource) {
         local.transaction {
             if (!isActiveOperator(uid)) OperatorQueue() else OperatorQueue(
                 orders = dao.operatorOrders(uid).map { it.toModel() },
-                hasSnapshot = dao.metadata(loadedKey(uid)) != null
+                hasSnapshot = dao.metadata(loadedKey(uid)) != null,
+                summary = dao.metadata(summaryKey(uid))?.let { supabaseJson.decodeFromString<OperatorSummary>(it) }
             )
         }
     }.distinctUntilChanged()
@@ -47,9 +51,17 @@ internal class OperatorOrderStore(private val local: MaxwashLocalDataSource) {
         if (dao.metadata(loadedKey(uid)) == null) dao.saveMetadata(MetadataEntity(loadedKey(uid), "1"))
     }
 
+    suspend fun saveSummary(uid: String, summary: OperatorSummary) = local.transaction {
+        requireActive(uid)
+        val key = summaryKey(uid)
+        val value = supabaseJson.encodeToString(summary)
+        if (dao.metadata(key) != value) dao.saveMetadata(MetadataEntity(key, value))
+    }
+
     suspend fun clear(uid: String) = local.transaction {
         dao.deleteOperatorOrders(uid)
         dao.deleteMetadata(loadedKey(uid))
+        dao.deleteMetadata(summaryKey(uid))
         dao.deleteMetadata(syncCursorKey(uid, OperatorOrdersTable))
     }
 
@@ -72,6 +84,7 @@ internal class OperatorOrderStore(private val local: MaxwashLocalDataSource) {
     }
 
     private fun loadedKey(uid: String) = "operator-orders-loaded:$uid"
+    private fun summaryKey(uid: String) = "operator-summary:$uid"
 }
 
 private fun OperatorOrderEntity.toModel() = OperatorOrder(id, orderCode, serviceId, outletId,

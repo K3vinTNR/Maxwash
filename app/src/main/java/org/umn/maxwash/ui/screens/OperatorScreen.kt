@@ -1,10 +1,12 @@
 package org.umn.maxwash.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -20,25 +22,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.umn.maxwash.data.LaundryStatus
 import org.umn.maxwash.data.LocalTimeFormat
 import org.umn.maxwash.data.OperatorOrder
+import org.umn.maxwash.data.PaymentStatus
+import org.umn.maxwash.data.receiptWeight
 import org.umn.maxwash.data.sync.SyncStage
 import org.umn.maxwash.data.sync.SyncStatus
+import org.umn.maxwash.ui.OperatorOrderDetailsUiState
 import org.umn.maxwash.ui.OperatorUiState
 import org.umn.maxwash.ui.components.*
 import org.umn.maxwash.ui.theme.*
 
 private enum class StageGroup(val label: String, val icon: ImageVector, val accent: Color) {
     NEW("Baru", Icons.Outlined.Inbox, Color(0xFFFFD58A)),
-    WORK("Dikerjakan", Icons.Outlined.LocalLaundryService, Color(0xFFB7E6FF)),
-    READY("Siap diambil", Icons.Outlined.ShoppingBag, WashMint)
+    WORK("Diproses", Icons.Outlined.LocalLaundryService, Color(0xFFB7E6FF)),
+    READY("Siap diambil", Icons.Outlined.ShoppingBag, WashMint),
+    HISTORY("Riwayat", Icons.Outlined.History, Color(0xFFE0CCFF))
 }
 
-private val OperatorOrder.group: StageGroup?
+private val OperatorOrder.group: StageGroup
     get() = when {
-        nextStatus == null -> null
+        inHistory -> StageGroup.HISTORY
         status == LaundryStatus.RECEIVED -> StageGroup.NEW
         status == LaundryStatus.READY -> StageGroup.READY
         else -> StageGroup.WORK
@@ -46,86 +53,68 @@ private val OperatorOrder.group: StageGroup?
 
 @Composable
 internal fun OperatorScreen(state: OperatorUiState, sync: SyncStatus?, serviceName: (String) -> String,
-    outletName: (String) -> String, onSearch: (String) -> Unit, onSelect: (String) -> Unit,
-    onDismiss: () -> Unit, onAdvance: () -> Unit, onRetry: () -> Unit) {
+    outletName: (String) -> String, onSelect: (String) -> Unit,
+    onDismiss: () -> Unit, onAdvance: () -> Unit, onOpenDetails: (String) -> Unit,
+    onDismissDetails: () -> Unit, onRetry: () -> Unit) {
     val online = sync != null && sync.stage != SyncStage.OFFLINE
     val failed = sync?.stage == SyncStage.FAILED
     var selected by rememberSaveable(state.uid) { mutableStateOf<StageGroup?>(null) }
-    var showAll by rememberSaveable(state.uid) { mutableStateOf(false) }
+    val section = selected
     val orders = state.queue.orders
     val counts = remember(orders) { orders.groupingBy { it.group }.eachCount() }
-    val visible = state.visibleOrders.filter {
-        when {
-            selected != null -> it.group == selected
-            showAll -> true
-            else -> it.group != null
-        }
-    }
+    val visible = if (section == null) emptyList() else orders.filter { it.group == section }
     val loading = !state.queue.hasSnapshot && orders.isEmpty() && online && !failed
+    val listState = rememberLazyListState()
+    fun closeOrders() {
+        selected = null
+        listState.requestScrollToItem(0)
+    }
+    BackHandler(enabled = section != null && state.confirmation == null && state.details == null, onBack = ::closeOrders)
     LazyColumn(Modifier.fillMaxSize().testTag("operator_orders"),
+        state = listState,
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Antrean pesanan", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                IconButton(onRetry, Modifier.testTag("operator_refresh"), enabled = online && sync?.stage != SyncStage.SYNCING) {
-                    if (sync?.stage == SyncStage.SYNCING) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Outlined.Refresh, "Segarkan antrean")
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Antrean pesanan", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                    IconButton(onRetry, Modifier.testTag("operator_refresh"), enabled = online && sync?.stage != SyncStage.SYNCING) {
+                        if (sync?.stage == SyncStage.SYNCING) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Outlined.Refresh, "Segarkan antrean")
+                    }
+                }
+                if (state.error != null || failed) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        state.error?.let { Text(it, Modifier.weight(1f).testTag("operator_action_error"), color = WashError) }
+                        TextButton(onRetry, Modifier.testTag("operator_retry"), enabled = online) { Text("Coba lagi") }
+                    }
                 }
             }
         }
-        if (state.error != null || failed) item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                state.error?.let { Text(it, Modifier.weight(1f).testTag("operator_action_error"), color = WashError) }
-                TextButton(onRetry, Modifier.testTag("operator_retry"), enabled = online) { Text("Coba lagi") }
+        item {
+            QueueSummary(counts.takeIf { state.queue.hasSnapshot || orders.isNotEmpty() }, section) { group ->
+                if (section == group) closeOrders() else selected = group
             }
         }
-        if (loading) {
+        if (section != null) {
             item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${section.label} (${visible.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    IconButton(::closeOrders, Modifier.testTag("operator_close_orders")) {
+                        Icon(Icons.Outlined.Close, "Tutup daftar pesanan")
+                    }
+                }
+            }
+            if (loading) item {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.testTag("operator_loading"))
                 }
             }
-        } else {
-            item {
-                QueueSummary(counts, selected) {
-                    selected = if (selected == it) null else it
-                    showAll = false
-                }
-            }
-            if (orders.isNotEmpty()) {
-                item {
-                    OutlinedTextField(state.query, onSearch, Modifier.fillMaxWidth().testTag("operator_search"),
-                        singleLine = true, shape = MaterialTheme.shapes.medium,
-                        placeholder = { Text("Cari nomor pesanan") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                        trailingIcon = {
-                            if (state.query.isNotEmpty()) IconButton({ onSearch("") }) {
-                                Icon(Icons.Outlined.Close, "Hapus pencarian")
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White,
-                            focusedContainerColor = Color.White, unfocusedBorderColor = WashBorder))
-                }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val title = selected?.label ?: if (showAll) "Semua pesanan" else "Pesanan aktif"
-                        Text("$title (${visible.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        TextButton({
-                            showAll = !showAll && selected == null
-                            selected = null
-                        }, Modifier.testTag("operator_scope")) {
-                            Text(if (selected != null) "Hapus filter" else if (showAll) "Hanya aktif" else "Lihat semua")
-                        }
-                    }
-                }
-            }
-            if (visible.isEmpty()) item {
+            if (!loading && visible.isEmpty()) item {
                 val (title, hint) = when {
-                    orders.isEmpty() && !state.queue.hasSnapshot -> "Antrean belum tersedia" to "Periksa koneksi lalu segarkan antrean."
-                    state.query.isNotBlank() -> "Pesanan tidak ditemukan" to "Periksa nomor pesanan atau ubah filter."
-                    selected != null -> "Tidak ada pesanan di tahap ini" to "Ketuk tahap lain untuk melihat pesanannya."
-                    else -> "Belum ada pesanan aktif" to "Pesanan baru akan muncul di sini secara otomatis."
+                    !state.queue.hasSnapshot -> "Antrean belum tersedia" to "Periksa koneksi lalu segarkan antrean."
+                    section == StageGroup.HISTORY -> "Belum ada riwayat pesanan" to "Pesanan yang sudah diambil atau dibatalkan akan muncul di sini."
+                    else -> "Tidak ada pesanan di tahap ini" to "Ketuk tahap lain untuk melihat pesanannya."
                 }
                 Column(Modifier.fillMaxWidth().testTag("operator_empty").padding(vertical = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -134,13 +123,16 @@ internal fun OperatorScreen(state: OperatorUiState, sync: SyncStatus?, serviceNa
                     }
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(hint, color = WashMuted, style = MaterialTheme.typography.bodyMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        textAlign = TextAlign.Center)
                 }
             }
             items(visible, key = { it.id }) { order ->
                 OperatorOrderCard(order, serviceName(order.serviceId), outletName(order.outletId),
-                    online && state.savingId == null, state.savingId == order.id) { onSelect(order.id) }
+                    online && state.savingId == null, state.savingId == order.id,
+                    onAdvance = { onSelect(order.id) }, onDetails = { onOpenDetails(order.id) })
             }
+        } else {
+            item { OperatorMetrics(state.queue.summary, sync) }
         }
     }
     state.confirmation?.let { order ->
@@ -163,11 +155,14 @@ internal fun OperatorScreen(state: OperatorUiState, sync: SyncStatus?, serviceNa
             SheetBack(onDismiss)
         }
     }
+    state.details?.let { detail ->
+        OperatorDetailsSheet(detail, serviceName(detail.order.serviceId), onDismissDetails) { onOpenDetails(detail.order.id) }
+    }
 }
 
 @Composable
-private fun QueueSummary(counts: Map<StageGroup?, Int>, selected: StageGroup?, onSelect: (StageGroup) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(
+private fun QueueSummary(counts: Map<StageGroup, Int>?, selected: StageGroup?, onSelect: (StageGroup) -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag("operator_stage_summary").background(
         Brush.linearGradient(listOf(Color(0xFF103D5C), WashTeal)), MaterialTheme.shapes.large
     ).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         StageGroup.entries.forEachIndexed { index, group ->
@@ -178,8 +173,9 @@ private fun QueueSummary(counts: Map<StageGroup?, Int>, selected: StageGroup?, o
                 .selectable(chosen, role = Role.Button) { onSelect(group) }.padding(vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(if (chosen) Icons.Outlined.CheckCircle else group.icon, null, tint = group.accent)
-                Text((counts[group] ?: 0).toString(), color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                Text(group.label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text(counts?.let { (it[group] ?: 0).toString() } ?: "—", color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium)
+                Text(group.label, color = Color.White, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
             }
         }
     }
@@ -187,7 +183,7 @@ private fun QueueSummary(counts: Map<StageGroup?, Int>, selected: StageGroup?, o
 
 @Composable
 private fun OperatorOrderCard(order: OperatorOrder, service: String, outlet: String, enabled: Boolean,
-    saving: Boolean, onAdvance: () -> Unit) {
+    saving: Boolean, onAdvance: () -> Unit, onDetails: () -> Unit) {
     val next = order.nextStatus
     val tint = when {
         order.cancelled -> WashError
@@ -200,7 +196,7 @@ private fun OperatorOrderCard(order: OperatorOrder, service: String, outlet: Str
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(order.code, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = WashMuted)
-                Text(if (order.cancelled) "Dibatalkan" else order.status.label,
+                Text(order.statusLabel,
                     Modifier.background(tint.copy(alpha = .10f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     color = tint, style = MaterialTheme.typography.labelMedium)
             }
@@ -236,6 +232,50 @@ private fun OperatorOrderCard(order: OperatorOrder, service: String, outlet: Str
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(19.dp))
                 }
+            } else {
+                OutlinedButton(onDetails, Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("operator_details_${order.id}"), shape = MaterialTheme.shapes.small) {
+                    Text("Lihat rincian")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OperatorDetailsSheet(state: OperatorOrderDetailsUiState, serviceName: String, onDismiss: () -> Unit,
+    onRetry: () -> Unit) {
+    WashSheet("Rincian pesanan", Icons.Outlined.Receipt, onDismiss) {
+        Text(state.order.code, style = MaterialTheme.typography.titleMedium)
+        val details = state.details
+        when {
+            details != null -> CheckoutCard(Modifier.testTag("operator_detail_fields"), color = WashSoftBlue) {
+                val paymentLabel = when (details.paymentStatus) {
+                    PaymentStatus.PAID -> " (Lunas)"
+                    PaymentStatus.UNPAID -> " (Belum lunas)"
+                    PaymentStatus.UNKNOWN -> ""
+                }
+                val fields = listOf(
+                    "Nama pelanggan" to (details.customerName ?: "Nama tidak tersedia"),
+                    "Layanan" to (details.serviceName ?: serviceName),
+                    "Berat cucian" to (details.weightKg?.let(::receiptWeight) ?: "Belum tersedia"),
+                    "Status" to state.order.statusLabel,
+                    "Harga" to (rupiah(details.total) + paymentLabel)
+                )
+                fields.forEach { (label, value) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(label, style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                        Text(value, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+            state.error != null -> {
+                Text(state.error, color = WashError)
+                TextButton(onRetry) { Text("Coba lagi") }
+            }
+            else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("Memuat rincian…", color = WashMuted)
             }
         }
     }

@@ -11,38 +11,46 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.umn.maxwash.MaxwashApplication
 import org.umn.maxwash.data.OperatorOrder
+import org.umn.maxwash.data.OperatorOrderDetails
 import org.umn.maxwash.data.OperatorQueue
 
 internal data class OperatorUiState(
     val uid: String? = null,
     val queue: OperatorQueue = OperatorQueue(),
-    val query: String = "",
     val confirmation: OperatorOrder? = null,
+    val details: OperatorOrderDetailsUiState? = null,
     val savingId: String? = null,
     val success: String? = null,
     val error: String? = null
-) {
-    val visibleOrders get() = queue.orders.filter { it.code.contains(query.trim(), ignoreCase = true) }
-}
+)
+
+internal data class OperatorOrderDetailsUiState(
+    val order: OperatorOrder,
+    val details: OperatorOrderDetails? = null,
+    val error: String? = null
+)
 
 internal class OperatorViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as MaxwashApplication).operatorRepository
     private val state = MutableStateFlow(OperatorUiState())
     val uiState = state.asStateFlow()
     private var observer: Job? = null
+    private var detailsJob: Job? = null
 
     fun bind(uid: String) {
         if (state.value.uid == uid) return
         observer?.cancel()
+        detailsJob?.cancel()
         state.value = OperatorUiState(uid = uid)
         observer = viewModelScope.launch {
             repository.observe(uid).collect { queue ->
-                state.update { if (it.uid == uid) it.copy(queue = queue) else it }
+                state.update { current ->
+                    if (current.uid != uid) current else current.copy(queue = queue,
+                        details = current.details?.takeIf { detail -> queue.orders.any { it.id == detail.order.id && it.inHistory } })
+                }
             }
         }
     }
-
-    fun search(value: String) { state.update { it.copy(query = value) } }
 
     fun clearSuccess() { state.update { it.copy(success = null) } }
 
@@ -55,6 +63,32 @@ internal class OperatorViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun dismissConfirmation() { state.update { it.copy(confirmation = null) } }
+
+    fun openDetails(id: String) {
+        val current = state.value
+        val uid = current.uid ?: return
+        val order = current.queue.orders.find { it.id == id && it.inHistory } ?: return
+        val displayed = current.details
+        if (displayed != null && displayed.order.id == id && displayed.error == null) return
+        detailsJob?.cancel()
+        val pending = OperatorOrderDetailsUiState(order)
+        state.value = current.copy(confirmation = null, details = pending)
+        detailsJob = viewModelScope.launch {
+            val result = try {
+                pending.copy(details = repository.details(uid, id))
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                pending.copy(error = (failure as? IllegalArgumentException)?.message
+                    ?: "Rincian pesanan belum bisa dimuat. Silakan coba lagi.")
+            }
+            state.update { if (it.details === pending) it.copy(details = result) else it }
+        }
+    }
+
+    fun dismissDetails() {
+        detailsJob?.cancel()
+        state.update { it.copy(details = null) }
+    }
 
     fun advance() {
         val current = state.value

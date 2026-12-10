@@ -136,7 +136,7 @@ Buka **Detail Pesanan → Edit Pesanan** untuk mengubah alamat, jadwal, atau cat
 
 ### Panel Operator
 
-Akun yang diberi peran **Operator** di Supabase langsung membuka antrean operasional setelah masuk. Cari pesanan berdasarkan nomornya dan konfirmasi sebelum memajukan status. Langkah pertama mencatat penjemputan sekaligus memulai proses. Server mencatat pelaksana di riwayat status dan membuat notifikasi pelanggan. Saat offline, antrean yang sudah dimuat tetap bisa dilihat dan perubahan status tersedia kembali saat tersambung. [Setup akun dan verifikasi Operator](supabase/README.md#panel-operator)
+Akun **Operator** melihat pilihan **Baru**, **Diproses**, **Siap diambil**, dan **Riwayat** saat masuk. Di bawahnya tersedia kartu total transaksi per cabang dan total pelanggan. Pilih tahap untuk menampilkan pesanan pada tahap tersebut, atau pilih **Riwayat** untuk melihat pesanan yang sudah diambil dan dibatalkan. Tombol **Lihat rincian** menampilkan nama pelanggan, layanan, berat cucian, status pesanan, dan harga dengan status pembayaran saat tersambung. Tutup daftar untuk kembali ke ringkasan. Langkah pertama mencatat penjemputan sekaligus memulai proses. Server mencatat pelaksana di riwayat status dan membuat notifikasi pelanggan. Saat offline, ringkasan dan antrean yang sudah dimuat tetap bisa dilihat. Perubahan status tersedia saat tersambung. [Setup akun dan verifikasi Operator](supabase/README.md#panel-operator)
 
 ### Uji lokasi dan notifikasi Android
 

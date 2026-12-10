@@ -32,7 +32,8 @@ internal class SystemOrderNotifier(private val context: Context) {
     private var account: Pair<String?, Boolean>? = null
 
     init {
-        manager.createNotificationChannel(NotificationChannel(OrderChannelId, "Pembaruan Pesanan", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        // Android keeps the user's existing channel settings on upgrades.
+        manager.createNotificationChannel(NotificationChannel(OrderChannelId, "Pembaruan Pesanan", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Pesanan baru dan perubahan status laundry."
             lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         })

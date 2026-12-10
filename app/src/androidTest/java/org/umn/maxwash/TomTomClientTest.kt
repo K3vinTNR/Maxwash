@@ -90,6 +90,25 @@ class TomTomClientTest {
         assertEquals(2, requests)
     }
 
+    @Test fun transientTileFailureRetriesOnceAtLowerResolutionButQuotaDoesNotRetry() {
+        val urls = mutableListOf<String>()
+        val client = TomTomClient("test-key", MapHttpTransport { url, _ ->
+            urls.add(url)
+            if (urls.size == 1) throw IOException("timeout")
+            MapHttpResponse(200, "image/png", byteArrayOf(1))
+        })
+        val large = tileUrl.replace("tileSize=256", "tileSize=512")
+        assertEquals(200, client.tile(large)?.status)
+        assertEquals(listOf(large, tileUrl), urls)
+        var calls = 0
+        val limited = TomTomClient("test-key", MapHttpTransport { _, _ ->
+            calls++
+            MapHttpResponse(429, "application/json", byteArrayOf())
+        })
+        assertEquals(429, limited.tile(large)?.status)
+        assertEquals(1, calls)
+    }
+
     private fun response(body: String) = MapHttpResponse(200, "application/json", body.toByteArray())
     private val tileUrl = "https://api.tomtom.com/maps/orbis/display/raster/tile/15/26106/16954?style=street-light&tileSize=256"
 }

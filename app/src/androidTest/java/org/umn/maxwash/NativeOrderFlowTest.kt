@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.umn.maxwash.data.CheckoutDraft
 import org.umn.maxwash.ui.components.rupiah
 import org.umn.maxwash.nativefeatures.OrderChannelId
+import org.umn.maxwash.nativefeatures.orderNotificationsEnabled
 
 @RunWith(AndroidJUnit4::class)
 class NativeOrderFlowTest {
@@ -38,6 +39,31 @@ class NativeOrderFlowTest {
             app.repository.register("Pelanggan Uji", "081234567888", "native@example.com", "NativePass123", "NativePass123")
         }
     }).around(compose)
+
+    @Test fun notificationReminderRespectsDevicePermissionAndCanBeDeferred() {
+        await("home_greeting")
+        val enabled = orderNotificationsEnabled(app) && requireNotNull(app.getSystemService(NotificationManager::class.java))
+            .getNotificationChannel(OrderChannelId).importance >= NotificationManager.IMPORTANCE_HIGH
+        val reminder = compose.onNodeWithTag("home_notification_reminder")
+        if (enabled) {
+            reminder.assertDoesNotExist()
+        } else {
+            reminder.assertIsDisplayed()
+            compose.onNodeWithTag("home_enable_notifications").assertHasClickAction()
+            captureScreen("izin-notifikasi")
+            compose.onNodeWithTag("home_defer_notifications").performClick()
+            reminder.assertDoesNotExist()
+            compose.activityRule.scenario.recreate()
+            await("home_greeting")
+            reminder.assertDoesNotExist()
+        }
+        compose.onNodeWithTag("nav_profile").performClick()
+        await("profile_notifications")
+        val action = compose.onNodeWithTag("profile_enable_notifications")
+        if (enabled) action.assertDoesNotExist() else action.performScrollTo().assertHasClickAction()
+        compose.onNodeWithTag("profile_notifications").performScrollTo().assertIsOn().performClick()
+        action.assertDoesNotExist()
+    }
 
     @Test fun estimateCarriesIntoCheckoutWithManualAddress() {
         await("home_greeting")

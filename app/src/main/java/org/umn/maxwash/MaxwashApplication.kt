@@ -58,7 +58,7 @@ open class MaxwashApplication : Application() {
     }
     private val http by lazy { SupabaseHttp(config, createSupabaseClient()) }
     internal val remoteDataSource by lazy { SupabaseRemoteDataSource(http) }
-    private val notifier by lazy { SystemOrderNotifier(this) }
+    private lateinit var notifier: SystemOrderNotifier
     internal val authRepository by lazy {
         SupabaseAuthRepository(SupabaseAuthDataSource(http, remoteDataSource),
             DataStoreSession(this, config.origin), repository.accountCache, appScope, ::queuedForSync)
@@ -84,6 +84,8 @@ open class MaxwashApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Make the order channel available in Settings before the first order arrives.
+        notifier = SystemOrderNotifier(this)
         if (syncEnabled) synchronization
         appScope.launch {
             val alerts = repository.orderAlerts

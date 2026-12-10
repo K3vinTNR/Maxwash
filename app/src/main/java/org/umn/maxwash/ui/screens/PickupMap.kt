@@ -13,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -43,9 +44,10 @@ import org.umn.maxwash.data.MapPoint
 import org.umn.maxwash.data.TomTomClient
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import org.umn.maxwash.ui.theme.*
 
-private enum class MapLoad { LOADING, READY, FAILED }
+private enum class MapLoad { LOADING, READY, PARTIAL, FAILED, UNAUTHORIZED, LIMITED }
 
 private data class Lookup(val point: MapPoint? = null, val loading: Boolean = false)
 
@@ -121,7 +123,7 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
                 EmbeddedMap(script, tomTom, Modifier.fillMaxSize().testTag("pickup_map"),
                     onLoad = { pageLoad = it }, feedback = feedback)
             }
-            if (!configured || pageLoad != MapLoad.READY) Column(
+            if (!configured || (pageLoad != MapLoad.READY && pageLoad != MapLoad.PARTIAL)) Column(
                 Modifier.fillMaxSize().background(WashSoftBlue).testTag("pickup_map_placeholder"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (configured && pageLoad == MapLoad.LOADING) {
@@ -130,14 +132,25 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
                     Text("Memuat peta…", color = WashMuted, style = MaterialTheme.typography.bodySmall)
                 } else {
                     Icon(Icons.Outlined.Map, null, Modifier.size(32.dp), tint = WashTeal)
-                    Text(if (configured) "Peta belum dapat dimuat" else "Peta belum tersedia",
-                        style = MaterialTheme.typography.titleSmall)
+                    Text(when {
+                        !configured -> "Peta belum tersedia"
+                        pageLoad == MapLoad.UNAUTHORIZED -> "Akses peta ditolak oleh TomTom"
+                        pageLoad == MapLoad.LIMITED -> "Batas permintaan peta tercapai"
+                        else -> "Peta belum dapat dimuat"
+                    }, style = MaterialTheme.typography.titleSmall)
+                    if (configured) Text(when (pageLoad) {
+                        MapLoad.UNAUTHORIZED -> "Hubungi pengelola aplikasi untuk memeriksa akses peta."
+                        MapLoad.LIMITED -> "Tunggu sebentar, lalu coba lagi."
+                        else -> "Periksa koneksi internet, lalu coba lagi."
+                    }, style = MaterialTheme.typography.bodySmall, color = WashMuted, modifier = Modifier.padding(12.dp))
                 }
             }
         }
+        if (pageLoad == MapLoad.PARTIAL) Text("Sebagian peta belum termuat. Ketuk Coba Lagi untuk memuat ulang.",
+            style = MaterialTheme.typography.bodySmall, color = WashMuted)
         Text(status, Modifier.testTag("pickup_map_status"), style = MaterialTheme.typography.bodySmall, color = WashMuted)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (configured && (pageLoad == MapLoad.FAILED ||
+            if (configured && ((pageLoad != MapLoad.LOADING && pageLoad != MapLoad.READY) ||
                     (!loading && road == null && address.isNotBlank() && hasDestination))) {
                 TextButton({ retry++ }, Modifier.testTag("pickup_map_retry")) { Text("Coba Lagi") }
             }
@@ -165,28 +178,17 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
 @Composable
 private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier = Modifier,
     onLoad: (MapLoad) -> Unit, feedback: (String) -> Unit) {
-    var failed by remember() { mutableStateOf(false) }
-    var finished by remember() { mutableStateOf(false) }
+    var receivedTiles by remember { mutableStateOf(false) }
+    val lastError = remember { AtomicInteger() }
     var documentReady by remember { mutableStateOf(false) }
     val viewReference = remember { arrayOfNulls<WebView>(1) }
     val currentOnLoad by rememberUpdatedState(onLoad)
     val currentFeedback by rememberUpdatedState(feedback)
     LaunchedEffect(Unit) {
         currentOnLoad(MapLoad.LOADING)
-        repeat(40) {
-            delay(500)
-            if (finished || failed) return@LaunchedEffect
-            viewReference[0]?.evaluateJavascript("window.maxwashMapState") { state ->
-                when (state) {
-                    "\"ready\"" -> { finished = true; currentOnLoad(MapLoad.READY) }
-                    "\"failed\"" -> { failed = true; currentOnLoad(MapLoad.FAILED) }
-                }
-            }
-        }
-        if (!finished && !failed) {
-            failed = true
-            currentOnLoad(MapLoad.FAILED)
-        }
+        delay(20_000)
+        // A slow response can still replace the timeout message when tiles arrive.
+        if (!receivedTiles) currentOnLoad(MapLoad.FAILED)
     }
     LaunchedEffect(documentReady, script) {
         if (documentReady) viewReference[0]?.evaluateJavascript(script, null)
@@ -204,6 +206,23 @@ private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier
                 cacheMode = WebSettings.LOAD_DEFAULT
                 userAgentString = "$userAgentString Maxwash/1.0 (org.umn.maxwash)"
             }
+            webChromeClient = object : WebChromeClient() {
+                override fun onReceivedTitle(view: WebView, title: String?) {
+                    if (viewReference[0] !== view) return
+                    val state = when (title) {
+                        "MAXWASH_MAP_ready" -> MapLoad.READY
+                        "MAXWASH_MAP_partial" -> MapLoad.PARTIAL
+                        "MAXWASH_MAP_failed" -> when (lastError.get()) {
+                            401, 403 -> MapLoad.UNAUTHORIZED
+                            429 -> MapLoad.LIMITED
+                            else -> MapLoad.FAILED
+                        }
+                        else -> return
+                    }
+                    receivedTiles = true
+                    currentOnLoad(state)
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     if (request.url.host != "api.tomtom.com") return null
@@ -211,7 +230,10 @@ private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier
                         val response = tomTom.tile(request.url.toString()) ?: return unavailableTile(403)
                         if (response.status == 200 && response.contentType == "image/png")
                             WebResourceResponse("image/png", null, ByteArrayInputStream(response.body))
-                        else unavailableTile(response.status)
+                        else {
+                            lastError.set(response.status)
+                            unavailableTile(response.status)
+                        }
                     } catch (_: IOException) { unavailableTile(503) }
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -220,16 +242,15 @@ private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier
                 override fun onPageFinished(view: WebView, url: String?) { documentReady = true }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                     handler.cancel()
-                    fail()
+                    if (error.url == MAP_DOCUMENT_URL) fail()
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame || request.url.host == "api.tomtom.com") fail()
+                    if (request.isForMainFrame) fail()
                 }
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                    if (request.isForMainFrame || request.url.host == "api.tomtom.com") fail()
+                    if (request.isForMainFrame) fail()
                 }
                 private fun fail() {
-                    failed = true
                     currentOnLoad(MapLoad.FAILED)
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -250,6 +271,7 @@ private fun EmbeddedMap(script: String, tomTom: TomTomClient, modifier: Modifier
     }, onRelease = { view ->
         viewReference[0] = null
         view.stopLoading()
+        view.webChromeClient = null
         view.webViewClient = WebViewClient()
         view.destroy()
     })

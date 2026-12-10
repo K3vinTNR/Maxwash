@@ -85,7 +85,11 @@ class TomTomClient(private val apiKey: String, private val transport: MapHttpTra
             uri.port != -1 || uri.userInfo != null ||
             !uri.path.matches(Regex("/maps/orbis/display/raster/tile/[0-9]+/[0-9]+/[0-9]+")) ||
             uri.rawQuery !in setOf("style=street-light&tileSize=256", "style=street-light&tileSize=512")) return null
-        return transport.get(url, headers("image/png"))
+        val imageHeaders = headers("image/png")
+        // Retry a transient failure once. A smaller tile covers the same area on slow links.
+        val first = try { transport.get(url, imageHeaders) } catch (_: IOException) { null }
+        if (first != null && first.status != 408 && first.status !in 500..599) return first
+        return transport.get(url.replace("tileSize=512", "tileSize=256"), imageHeaders)
     }
 }
 

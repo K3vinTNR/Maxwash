@@ -42,6 +42,7 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.testTag("home_greeting")
         )
+        if (customer.notificationEnabled) NotificationReminder(customer.id)
         if (active != null) WashCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("ORDER #${active.orderCode}", Modifier.weight(1f).testTag("home_order_id"), style = MaterialTheme.typography.titleMedium)
@@ -120,5 +121,33 @@ fun HomeScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, navigate: (Strin
                 Column { Text(latest.title, style = MaterialTheme.typography.titleSmall); Text("#${latest.orderCode} · ${latest.time}", style = MaterialTheme.typography.bodySmall, color = WashMuted) }
             }
         } else Text("Belum ada aktivitas laundry.", color = WashMuted)
+    }
+}
+
+@Composable
+private fun NotificationReminder(customerId: String) {
+    var dismissed by rememberSaveable(customerId) { mutableStateOf(false) }
+    if (dismissed) return
+    val prompt = rememberNotificationPrompt() ?: return
+    Surface(Modifier.fillMaxWidth().testTag("home_notification_reminder"),
+        shape = MaterialTheme.shapes.large, color = WashSoftBlue) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(Icons.Outlined.NotificationsActive, background = Color.White)
+            Column(Modifier.weight(1f)) {
+                Text(prompt.title, style = MaterialTheme.typography.titleSmall, color = WashNavy)
+                Spacer(Modifier.height(4.dp))
+                Text(prompt.message,
+                    style = MaterialTheme.typography.bodyMedium, color = WashNavy)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(prompt.action, Modifier.testTag("home_enable_notifications")) {
+                        Text(prompt.button)
+                    }
+                    TextButton({ dismissed = true }, Modifier.testTag("home_defer_notifications")) {
+                        Text("Nanti saja")
+                    }
+                }
+            }
+        }
     }
 }

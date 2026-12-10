@@ -14,8 +14,24 @@ val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val tomTomApiKey = providers.environmentVariable("TOMTOM_API_KEY").orNull
-    ?.takeIf { it.isNotBlank() } ?: localProperties.getProperty("TOMTOM_API_KEY", "").trim()
+val tomTomApiKey = listOf(
+    providers.environmentVariable("TOMTOM_API_KEY").orNull,
+    localProperties.getProperty("TOMTOM_API_KEY"),
+    providers.gradleProperty("TOMTOM_API_KEY").orNull
+).firstNotNullOfOrNull { it?.trim()?.removeSurrounding("\"")?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+
+// Check packaging, so IDE sync and local unit tests can still run without credentials.
+val checkTomTomKey = tasks.register("checkTomTomKey") {
+    val configured = tomTomApiKey.isNotBlank() && tomTomApiKey != "API_KEY_ANDA" &&
+        tomTomApiKey.none { it.isWhitespace() || it == '"' }
+    doLast {
+        check(configured) {
+            "Peta MAXWASH memerlukan TOMTOM_API_KEY. Isi local.properties atau variabel lingkungan sebelum membuat APK."
+        }
+    }
+}
+tasks.matching { it.name in setOf("packageDebug", "packageRelease", "packageDebugBundle", "packageReleaseBundle") }
+    .configureEach { dependsOn(checkTomTomKey) }
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
 val supabaseKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
     .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }

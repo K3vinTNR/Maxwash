@@ -66,8 +66,27 @@ fun NotificationsScreen(vm: MaxwashViewModel, onOrder: (String) -> Unit, onProfi
 
 @Composable
 private fun OrderNotificationPermission(profileEnabled: Boolean, onProfile: () -> Unit, uid: String?) {
-    val permission = rememberFeaturePermission(PermissionFeature.NOTIFICATIONS)
-    if (permission.access == PermissionAccess.GRANTED && profileEnabled && uid != null) {
+    val prompt = rememberNotificationPrompt()
+    if (!profileEnabled) {
+        WashCard(Modifier.testTag("system_notification_options")) {
+            Text("Notifikasi pesanan dinonaktifkan di profil", style = MaterialTheme.typography.titleSmall)
+            Text("Aktifkan Update Status Laundry lalu simpan perubahan. Riwayat tetap tersedia di sini.",
+                color = WashMuted, style = MaterialTheme.typography.bodySmall)
+            TextButton(onProfile) { Text("Buka Profil") }
+        }
+        return
+    }
+    if (prompt != null) {
+        WashCard(Modifier.testTag("system_notification_options")) {
+            Text(prompt.title, style = MaterialTheme.typography.titleSmall)
+            Text(prompt.message, color = WashMuted, style = MaterialTheme.typography.bodySmall)
+            val tag = if (prompt.opensSettings) "system_notifications_settings" else "system_notifications_request"
+            TextButton(prompt.action, Modifier.testTag(tag)) { Text(prompt.button) }
+        }
+        if (!prompt.canReceive) return
+        Spacer(Modifier.height(12.dp))
+    }
+    if (uid != null) {
         val context = LocalContext.current
         val running by OrderWatchService.running.collectAsState()
         WashCard {
@@ -80,25 +99,6 @@ private fun OrderNotificationPermission(profileEnabled: Boolean, onProfile: () -
             }, Modifier.testTag("watch_orders")) {
                 Text(if (running) "Hentikan pemantauan" else "Pantau selama 30 menit")
             }
-        }
-        return
-    }
-
-    WashCard(Modifier.testTag("system_notification_options")) {
-        Text("Notifikasi Android", style = MaterialTheme.typography.titleSmall)
-        val message = when {
-            !profileEnabled -> "Preferensi di Profil sedang nonaktif. Pembaruan tetap tersedia di riwayat ini."
-            permission.access == PermissionAccess.DENIED -> "Izin ditolak. Pembaruan tetap tersedia di riwayat ini."
-            permission.access == PermissionAccess.SETTINGS -> "Notifikasi Android dinonaktifkan. Pembaruan tetap tersedia di riwayat ini."
-            else -> "Aktifkan pemberitahuan untuk pesanan baru dan perubahan status."
-        }
-        Text(message, color = WashMuted, style = MaterialTheme.typography.bodySmall)
-        when {
-            !profileEnabled -> TextButton(onProfile) { Text("Buka Profil") }
-            permission.access == PermissionAccess.SETTINGS -> TextButton(permission.openSettings, Modifier.testTag("system_notifications_settings")) {
-                Text("Buka Pengaturan")
-            }
-            else -> TextButton(permission.request, Modifier.testTag("system_notifications_request")) { Text("Aktifkan notifikasi") }
         }
     }
 }

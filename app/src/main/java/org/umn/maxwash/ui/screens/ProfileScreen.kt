@@ -63,6 +63,7 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
             var fragrance by rememberSaveable(customer.id) { mutableStateOf(customer.fragrance) }
             var notes by rememberSaveable(customer.id) { mutableStateOf(customer.notes) }
             var notifications by rememberSaveable(customer.id) { mutableStateOf(customer.notificationEnabled) }
+            val prompt = rememberNotificationPrompt()
             var fragranceMenu by remember { mutableStateOf(false) }
             var choosingOutlet by rememberSaveable { mutableStateOf(false) }
             val outlet = vm.outlet(customer.outletId)
@@ -97,10 +98,23 @@ fun ProfileScreen(vm: MaxwashViewModel, onLogout: () -> Unit, onLocation: () -> 
                         ProfileIcon(Icons.Outlined.NotificationsNone, background = Color.White)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Update Status Laundry", style = MaterialTheme.typography.titleSmall)
-                            Text("Preferensi pembaruan pesanan", style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                            Text(when {
+                                !notifications -> "Pemberitahuan pesanan dinonaktifkan di profil."
+                                prompt != null -> prompt.message
+                                else -> "Notifikasi di perangkat ini sudah diizinkan."
+                            }, style = MaterialTheme.typography.bodySmall, color = WashMuted)
                         }
                         Switch(notifications, { notifications = it }, Modifier.testTag("profile_notifications"), enabled = !saving)
                     }
+                }
+                if (notifications && prompt != null) {
+                    FilledTonalButton(prompt.action, Modifier.testTag("profile_enable_notifications")) {
+                        Text(prompt.button)
+                    }
+                }
+                if (notifications != customer.notificationEnabled) {
+                    Text("Ketuk Simpan Perubahan untuk menerapkan pilihan notifikasi di profil.",
+                        style = MaterialTheme.typography.bodySmall, color = WashMuted)
                 }
             }
             ProfileCard {

@@ -2,6 +2,7 @@ package org.umn.maxwash.ui.components
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -19,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.umn.maxwash.nativefeatures.orderNotificationsEnabled
+import org.umn.maxwash.nativefeatures.OrderChannelId
 
 internal enum class PermissionFeature { LOCATION, NOTIFICATIONS }
 internal enum class PermissionAccess { GRANTED, REQUEST, DENIED, SETTINGS }
@@ -74,6 +76,55 @@ internal fun rememberFeaturePermission(feature: PermissionFeature, onGranted: ()
             else -> launcher.launch(permissions)
         }
     }, openSettings = openSettings)
+}
+
+internal data class NotificationPrompt(
+    val title: String,
+    val message: String,
+    val button: String,
+    val action: () -> Unit,
+    val opensSettings: Boolean = true,
+    val canReceive: Boolean = false
+)
+
+/** A granted app permission can still leave the order channel silent on older installs. */
+@Composable
+internal fun rememberNotificationPrompt(): NotificationPrompt? {
+    val permission = rememberFeaturePermission(PermissionFeature.NOTIFICATIONS)
+    val context = LocalContext.current
+    val manager = remember(context) { requireNotNull(context.getSystemService(NotificationManager::class.java)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun importance() = manager.getNotificationChannel(OrderChannelId)?.importance
+    var level by remember(context) { mutableStateOf(importance()) }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) level = importance()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (permission.access == PermissionAccess.REQUEST || permission.access == PermissionAccess.DENIED) {
+        return NotificationPrompt("Aktifkan notifikasi pesanan",
+            "Izinkan MAXWASH memberi tahu saat pesanan dijemput atau cucian siap diambil.",
+            "Izinkan notifikasi", permission.request, opensSettings = false)
+    }
+    if (permission.access == PermissionAccess.SETTINGS && !manager.areNotificationsEnabled()) {
+        return NotificationPrompt("Notifikasi MAXWASH belum aktif",
+            "Aktifkan izin notifikasi di pengaturan Android agar pembaruan pesanan muncul di perangkat ini.",
+            "Buka Pengaturan", permission.openSettings)
+    }
+    val current = level ?: return null
+    if (current >= NotificationManager.IMPORTANCE_HIGH) return null
+    val blocked = current == NotificationManager.IMPORTANCE_NONE
+    return NotificationPrompt(
+        if (blocked) "Notifikasi pesanan dinonaktifkan" else "Tampilkan notifikasi pop-up",
+        "Aktifkan Pembaruan Pesanan, pilih mode berbunyi, lalu nyalakan opsi pop-up atau Tampil di layar.",
+        "Buka Pengaturan", {
+            context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, OrderChannelId))
+        }, canReceive = !blocked
+    )
 }
 
 private tailrec fun Context.activity(): Activity? = when (this) {

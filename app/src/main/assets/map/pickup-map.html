@@ -78,10 +78,21 @@
       maxZoom:22, keepBuffer:1,
       attribution:'&copy; <a href="https://docs.tomtom.com/tomtom-orbis-maps/documentation/copyright">TomTom</a> · &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     });
-    tiles.on('tileerror', () => { window.maxwashMapState = 'failed'; });
+    // Report the current view, so a failed or obsolete tile cannot hide a usable map.
+    // WebChromeClient observes the local page title without exposing a JavaScript bridge.
+    function report(state) {
+      if (window.maxwashMapState === state) return;
+      window.maxwashMapState = state;
+      document.title = 'MAXWASH_MAP_' + state;
+    }
+    tiles.on('tileload', () => {
+      if (window.maxwashMapState !== 'ready') report('ready');
+    });
     tiles.on('load', () => {
-      if (window.maxwashMapState !== 'failed' && map.getSize().x > 0 && map.getSize().y > 0)
-        window.maxwashMapState = 'ready';
+      const images = Array.from(tiles.getContainer().querySelectorAll('img.leaflet-tile'));
+      if (!images.length) return;
+      const loaded = images.filter(image => image.complete && image.naturalWidth > 0).length;
+      report(!loaded ? 'failed' : loaded === images.length ? 'ready' : 'partial');
     });
     tiles.addTo(map);
   </script>

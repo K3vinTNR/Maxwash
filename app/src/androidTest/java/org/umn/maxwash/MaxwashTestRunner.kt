@@ -40,6 +40,8 @@ class TestMaxwashApplication : MaxwashApplication() {
     }
     // UI fixtures never make billable network requests; a separate test uses the live provider.
     var mapClient = offlineMapClient()
+    // Live checks must exercise the key packaged in the installed app APK.
+    val installedMapClient: TomTomClient get() = super.tomTomClient
     override val tomTomClient: TomTomClient get() = mapClient
     var mapLookup: suspend (String) -> MapPoint? = { MapPoint(-6.23, 106.81) }
     override val addressLocator = AddressLocator { mapLookup(it) }

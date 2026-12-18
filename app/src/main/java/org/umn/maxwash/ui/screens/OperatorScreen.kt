@@ -29,6 +29,7 @@ import org.umn.maxwash.data.LocalTimeFormat
 import org.umn.maxwash.data.OperatorOrder
 import org.umn.maxwash.data.PaymentStatus
 import org.umn.maxwash.data.receiptWeight
+import org.umn.maxwash.data.serviceLabel
 import org.umn.maxwash.data.sync.SyncStage
 import org.umn.maxwash.data.sync.SyncStatus
 import org.umn.maxwash.ui.OperatorOrderDetailsUiState
@@ -257,7 +258,7 @@ private fun OperatorDetailsSheet(state: OperatorOrderDetailsUiState, serviceName
                 }
                 val fields = listOf(
                     "Nama pelanggan" to (details.customerName ?: "Nama tidak tersedia"),
-                    "Layanan" to (details.serviceName ?: serviceName),
+                    "Layanan" to (details.serviceName?.let(::serviceLabel) ?: serviceName),
                     "Berat cucian" to (details.weightKg?.let(::receiptWeight) ?: "Belum tersedia"),
                     "Status" to state.order.statusLabel,
                     "Harga" to (rupiah(details.total) + paymentLabel)

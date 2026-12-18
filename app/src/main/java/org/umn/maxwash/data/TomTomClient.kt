@@ -27,11 +27,13 @@ class TomTomClient(private val apiKey: String, private val transport: MapHttpTra
         "User-Agent" to "Maxwash/1.0 (org.umn.maxwash)"
     )
 
-    fun geocode(address: String): MapPoint? {
+    /** [near] ranks nearby matches first. It must not restrict: a radius relabels distant addresses as local streets. */
+    fun geocode(address: String, near: MapPoint? = null): MapPoint? {
         if (!isConfigured || address.isBlank()) return null
         val query = URLEncoder.encode(address.trim(), "UTF-8")
+        val bias = near?.let { "&position=${it.longitude},${it.latitude}" }.orEmpty()
         val response = transport.get("https://api.tomtom.com/maps/orbis/places/geocode" +
-            "?query=$query&maxResults=1&countryCodesIso2=ID&types=address,street,intersection",
+            "?query=$query&maxResults=1&countryCodesIso2=ID&types=address,street,intersection$bias",
             headers("application/json") + ("Attributes" to "results.position"))
         if (response.status != 200) throw IOException("Address service unavailable (${response.status})")
         try {
@@ -94,8 +96,8 @@ class TomTomClient(private val apiKey: String, private val transport: MapHttpTra
 }
 
 class TomTomAddressLocator(private val client: TomTomClient) : AddressLocator {
-    override suspend fun locate(address: String): MapPoint? = try {
-        runInterruptible(Dispatchers.IO) { client.geocode(address) }
+    override suspend fun locate(address: String, near: MapPoint?): MapPoint? = try {
+        runInterruptible(Dispatchers.IO) { client.geocode(address, near) }
     } catch (_: IOException) { null }
 }
 

@@ -44,7 +44,7 @@ class TestMaxwashApplication : MaxwashApplication() {
     val installedMapClient: TomTomClient get() = super.tomTomClient
     override val tomTomClient: TomTomClient get() = mapClient
     var mapLookup: suspend (String) -> MapPoint? = { MapPoint(-6.23, 106.81) }
-    override val addressLocator = AddressLocator { mapLookup(it) }
+    override val addressLocator = AddressLocator { address, _ -> mapLookup(address) }
     val database by lazy { Room.inMemoryDatabaseBuilder(this, MaxwashDatabase::class.java).build() }
     override val repository by lazy { RoomRepository(database, CatalogData(this)) }
     override val accountAuth = object : AccountAuth {

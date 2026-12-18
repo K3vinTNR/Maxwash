@@ -68,6 +68,20 @@ class MaxwashUnitTest {
         assertTrue(emptyList<LaundryOrder>().filterOrders(OrderFilter.ALL, "").isEmpty())
     }
 
+    @Test fun catalogNamesUseOneCustomerLabelAndKeepLaterRenames() {
+        assertEquals(listOf("Cuci Kering Lipat", "Cuci Komplit Reguler", "Cuci Kilat Express", "Setrika Uap Premium"),
+            listOf("Wash & Fold", "Wash & Iron", "Express Laundry", "Iron Only").map(::serviceLabel))
+        assertEquals("Cuci Karpet", serviceLabel("Cuci Karpet"))
+        assertEquals("Cuci Kering Lipat", serviceLabel(serviceLabel("Wash & Fold")))
+    }
+
+    @Test fun pickupDistanceSeparatesNearbyAndWrongIslandMatches() {
+        val outlet = MapPoint(-6.1779722, 106.6321389)
+        assertEquals(0.0, outlet.kilometersTo(outlet), 0.0)
+        assertEquals(20.3, outlet.kilometersTo(MapPoint(-6.230867, 106.807842)), 0.3)
+        assertTrue(outlet.kilometersTo(MapPoint(-2.50934, 106.4135878)) > FAR_PICKUP_KM)
+    }
+
     @Test fun searchTrimsQueryAndMatchesIdOrServiceIgnoringCase() {
         val orders = listOf(order("LOCAL-123", "Wash & Fold", LaundryStatus.RECEIVED))
         assertEquals(orders, orders.filterOrders(OrderFilter.ALL, " local-123 "))
@@ -105,7 +119,7 @@ class MaxwashUnitTest {
 
     @Test fun emptyPickupDraftUsesSavedProfileLocationWithoutResettingServiceChoices() {
         val draft = CheckoutDraft(outletId = "outlet", serviceId = "service", weightInput = "4.8",
-            fragrance = "Ocean Breeze", hypoallergenic = true, payment = PaymentMethod.AT_OUTLET)
+            fragrance = "Ocean Breeze", hypoallergenic = true, payment = PaymentMethod.VIRTUAL_ACCOUNT)
         assertEquals(draft.copy(address = "Jl. Profil No. 12", addressNotes = "Pagar biru"),
             draft.syncProfileLocation("", "", "Jl. Profil No. 12", "Pagar biru"))
     }

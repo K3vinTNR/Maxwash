@@ -21,6 +21,8 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import java.io.File
 import java.util.UUID
+import org.umn.maxwash.data.sync.SyncStatus
+import org.umn.maxwash.data.sync.SyncStage
 import org.umn.maxwash.data.LaundryStatus
 import org.umn.maxwash.data.local.StatusEventEntity
 
@@ -73,6 +75,11 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("login_submit").performScrollTo().performClick()
         awaitTag("home_greeting")
         compose.onNodeWithTag("home_greeting").assertIsDisplayed()
+    }
+    private fun skipOnboarding() {
+        awaitTag("onboarding_skip")
+        compose.onNodeWithTag("onboarding_skip").performClick()
+        awaitTag("home_greeting")
     }
     private fun awaitTag(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun awaitText(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -148,6 +155,7 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("register_confirm").performTextReplacement("BudiPass123")
         closeSoftKeyboard()
         compose.onNodeWithTag("register_submit").performScrollTo().assertIsEnabled().performClick()
+        skipOnboarding()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("home_greeting").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("home_greeting").assertTextContains("Budi", substring = true)
         compose.onNodeWithTag("nav_profile").performClick()
@@ -250,6 +258,94 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("orders_empty").assertExists()
     }
 
+    @Test fun newAccountCompletesOnboardingOnceAndUsesItsPreferences() {
+        awaitLogin()
+        compose.onNodeWithTag("open_register").performClick()
+        input("register_name", "Dewi Lestari")
+        input("register_phone", "081234567893")
+        input("register_email", "Dewi@Example.com")
+        input("register_password", "DewiPass123")
+        input("register_confirm", "DewiPass123")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("register_submit").performScrollTo().performClick()
+        awaitTag("onboarding_screen")
+        compose.onNodeWithTag("onboarding_step").assertTextEquals("Langkah 1 dari 3")
+        compose.onNodeWithTag("nav_home").assertDoesNotExist()
+        compose.onNodeWithTag("onboarding_back").assertDoesNotExist()
+        capture("onboarding-1")
+        compose.onNodeWithTag("onboarding_next").performClick()
+        awaitText("Langkah 2 dari 3"); capture("onboarding-2")
+        compose.onNodeWithTag("onboarding_back").performClick()
+        awaitText("Langkah 1 dari 3")
+        compose.onNodeWithTag("onboarding_next").performClick()
+        awaitText("Langkah 2 dari 3")
+        compose.onNodeWithTag("onboarding_next").performClick()
+        awaitText("Langkah 3 dari 3")
+        input("onboarding_address", "Jl. Melati No. 7")
+        closeSoftKeyboard()
+        compose.onNodeWithTag("onboarding_fragrance_1").performScrollTo().performClick()
+        capture("onboarding-3")
+        compose.activityRule.scenario.recreate()
+        awaitText("Langkah 3 dari 3")
+        compose.onNodeWithTag("onboarding_address").assertTextContains("Jl. Melati No. 7")
+        compose.onNodeWithTag("onboarding_next").performClick()
+        awaitTag("home_greeting")
+        compose.onNodeWithTag("onboarding_screen").assertDoesNotExist()
+        compose.onNodeWithTag("home_menu_Layanan").performScrollTo().performClick()
+        awaitTag("pickup_address")
+        compose.onNodeWithTag("pickup_address").performScrollTo().assertTextEquals("Jl. Melati No. 7")
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
+        val saved = runBlocking { app.repository.readData() }
+        org.junit.Assert.assertEquals("Jl. Melati No. 7", saved.customer!!.address)
+        org.junit.Assert.assertEquals(saved.fragrances[1], saved.customer!!.fragrance)
+        org.junit.Assert.assertFalse(saved.needsOnboarding)
+        compose.activityRule.scenario.recreate()
+        awaitTag("pickup_address")
+        compose.onNodeWithTag("onboarding_screen").assertDoesNotExist()
+    }
+
+    @Test fun syncIndicatorAppearsOfflineAndConfirmsOfflineChangesAfterReconnecting() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
+        fun show(stage: SyncStage, pending: Int = 0) {
+            compose.runOnIdle { app.syncStatus.value = SyncStatus(stage, pending) }
+            compose.waitForIdle()
+        }
+        try {
+            login()
+            show(SyncStage.SYNCED)
+            compose.onNodeWithTag("sync_status").assertDoesNotExist()
+            // An order sent while online never interrupts the customer.
+            show(SyncStage.PENDING, 1)
+            compose.onNodeWithTag("sync_status").assertDoesNotExist()
+            show(SyncStage.OFFLINE)
+            compose.onNodeWithText("Offline").assertExists()
+            show(SyncStage.SYNCED)
+            compose.onNodeWithTag("sync_status").assertDoesNotExist()
+
+            show(SyncStage.OFFLINE, 1)
+            compose.onNodeWithText("1 perubahan tersimpan", substring = true).assertExists()
+            show(SyncStage.SYNCING, 1)
+            compose.onNodeWithText("Online kembali").assertExists()
+            compose.activityRule.scenario.recreate()
+            awaitTag("home_greeting")
+            show(SyncStage.SYNCED)
+            awaitText("Online · Tersinkron")
+            compose.mainClock.advanceTimeBy(6_000)
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("sync_status").fetchSemanticsNodes().isEmpty() }
+        } finally { app.syncStatus.value = null }
+    }
+
+    @Test fun distantPickupMatchShowsWarningWithoutBlockingTheOrder() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as TestMaxwashApplication
+        app.mapLookup = { org.umn.maxwash.data.MapPoint(-2.50934, 106.4135878) }
+        login()
+        compose.onNodeWithTag("home_menu_Layanan").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Titik jemput sangat jauh dari outlet", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("pickup_continue").assertIsEnabled()
+    }
+
     @Test fun newAccountCanCreateAndReloadItsOwnLocalOrder() {
         awaitLogin()
         compose.onNodeWithTag("open_register").performClick()
@@ -260,7 +356,7 @@ class MaxwashFlowTest {
         input("register_confirm", "SariPass123")
         closeSoftKeyboard()
         compose.onNodeWithTag("register_submit").performScrollTo().performClick()
-        awaitTag("home_greeting")
+        skipOnboarding()
         compose.onNodeWithTag("home_orders_empty").assertExists()
         compose.onNodeWithTag("nav_orders").performClick()
         compose.onNodeWithTag("order_$activeOrderId").assertDoesNotExist()
@@ -301,7 +397,7 @@ class MaxwashFlowTest {
         input("register_confirm", "AddressPass123")
         closeSoftKeyboard()
         compose.onNodeWithTag("register_submit").performScrollTo().performClick()
-        awaitTag("home_greeting")
+        skipOnboarding()
         compose.onNodeWithTag("home_menu_Layanan").performScrollTo().performClick()
         awaitTag("pickup_address")
         compose.onNodeWithTag("pickup_address").performScrollTo().assertTextEquals("Tambahkan alamat penjemputan")
@@ -472,7 +568,8 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("payment_service").assertTextEquals("Cuci Kilat Express")
         compose.onNodeWithTag("payment_outlet").assertTextEquals("Senopati")
         compose.onNodeWithTag("payment_weight").assertTextEquals("4.8 kg")
-        compose.onNodeWithTag("payment_method_AT_OUTLET").performScrollTo().performClick()
+        compose.onNodeWithTag("payment_method_AT_OUTLET").assertDoesNotExist()
+        compose.onNodeWithTag("payment_method_VIRTUAL_ACCOUNT").performScrollTo().performClick()
         compose.onNodeWithTag("payment_edit_promo").performScrollTo().performClick()
         compose.onNodeWithTag("payment_promo_input").performTextInput("NEWCLEAN5K")
         closeSoftKeyboard()
@@ -482,7 +579,7 @@ class MaxwashFlowTest {
         compose.activityRule.scenario.recreate()
         awaitTag("confirm_payment_screen")
         compose.onNodeWithTag("payment_total").performScrollTo().assertTextEquals("Rp 73.800")
-        compose.onNodeWithTag("payment_method_AT_OUTLET").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("payment_method_VIRTUAL_ACCOUNT").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("payment_service").performScrollTo()
         capture("checkout-payment")
         compose.onNodeWithTag("checkout_back").performClick()
@@ -506,7 +603,7 @@ class MaxwashFlowTest {
         compose.onNodeWithTag("home_order_id").assertTextEquals("ORDER #${order.orderCode}")
         compose.onNodeWithTag("home_order_service").assertTextEquals(order.service)
         compose.onNodeWithTag("home_order_weight").assertTextEquals("4.8 kg")
-        awaitFeedbackGone("Pesanan dibuat. Pembayaran dilakukan di outlet.")
+        awaitFeedbackGone("Pembayaran berhasil. Pesanan Anda sudah dibuat.")
         capture("checkout-order-home")
         compose.activityRule.scenario.recreate()
         awaitTag("home_order_id")

@@ -92,12 +92,18 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
         return
     }
     val operator = vm.customer?.role == AccountRole.OPERATOR
-    val landing = if (operator) "operator" else "home"
+    val onboarding = vm.needsOnboarding
+    val landing = when {
+        operator -> "operator"
+        onboarding -> "onboarding"
+        else -> "home"
+    }
     // Keep the graph stable across sign-in, sign-out and activity recreation.
     val startDestination = rememberSaveable { if (vm.signedIn) landing else "login" }
     val route = entry?.destination?.route ?: startDestination
     val auth = route == "login" || route == "register"
     val operatorRoute = route == "operator" || route.startsWith("operator/")
+    val fullScreen = auth || route == "onboarding"
     val hidesNavigation = route in listOf("rates", "pickup", "choose_service", "confirm_payment", "orders/{orderId}/edit")
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -129,12 +135,12 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
         vm.openOrderEditor(id, reset = true)
         nav.navigate("orders/$id/edit")
     }
-    LaunchedEffect(entry, vm.signedIn, operator) {
+    LaunchedEffect(entry, vm.signedIn, operator, onboarding) {
         // Wait for Navigation to restore the actual screen before redirecting.
         if (entry == null) return@LaunchedEffect
         if (!auth && !vm.signedIn) nav.navigate("login") { popUpTo(nav.graph.id) { inclusive = true } }
         else if (route in listOf("login", "register") && vm.signedIn) enterHome()
-        else if (!auth && vm.signedIn && operatorRoute != operator) enterHome()
+        else if (!auth && vm.signedIn && (operatorRoute != operator || (route == "onboarding") != onboarding)) enterHome()
     }
     LaunchedEffect(route) { if (route != "pickup") vm.clearPickupLocation() }
     LaunchedEffect(orderLink, entry, vm.signedIn, operator) {
@@ -181,17 +187,23 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
         previousProfileAddress = profileAddress
         previousProfileNotes = profileNotes
     }
+    // Follow a newly saved favourite unless this order already uses a different fragrance.
+    val profileFragrance = vm.customer?.fragrance.orEmpty().ifBlank { vm.fragrances.firstOrNull().orEmpty() }
+    var previousProfileFragrance by rememberSaveable(vm.customer?.id) { mutableStateOf(profileFragrance) }
+    LaunchedEffect(vm.customer?.id, profileFragrance) {
+        if (checkoutDraft.fragrance.isBlank() || checkoutDraft.fragrance == previousProfileFragrance)
+            checkoutDraft = checkoutDraft.copy(fragrance = profileFragrance)
+        previousProfileFragrance = profileFragrance
+    }
     LaunchedEffect(vm.completedCheckoutOrderId) {
         if (vm.completedCheckoutOrderId != null) {
-            val paid = vm.receipt(vm.completedCheckoutOrderId)?.isPaid == true
             nav.navigate("home") {
                 popUpTo("home") { inclusive = false }
                 launchSingleTop = true
             }
             checkoutDraft = checkoutDraft.copy(weightInput = "", promoCode = "", clothingNotes = "", hypoallergenic = false)
             vm.consumeCompletedCheckout()
-            feedback(if (paid) "Pembayaran berhasil. Pesanan Anda sudah dibuat."
-                else "Pesanan dibuat. Pembayaran dilakukan di outlet.")
+            feedback("Pembayaran berhasil. Pesanan Anda sudah dibuat.")
         }
     }
     Surface(Modifier.fillMaxSize(), color = WashBackground) {
@@ -203,7 +215,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                             if (route == "choose_service") "Pilih Layanan" else "Konfirmasi Pembayaran",
                             { if (!vm.isSubmittingCheckout) nav.popBackStack() },
                             { if (!vm.isSubmittingCheckout) topNavigate("profile") })
-                        else if (!auth) WashHeader(when (route) {
+                        else if (!fullScreen) WashHeader(when (route) {
                             "home" -> "HOME"; "orders" -> "LACAK PESANAN"; "history" -> "RIWAYAT PESANAN"
                             "operator" -> "OPERATOR"; "operator/profile" -> "PROFIL OPERATOR"
                             "operator/location" -> "LOKASI LAUNDRY"
@@ -219,10 +231,10 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                             if (route in listOf("location", "notifications", "orders/{orderId}", "orders/{orderId}/edit", "rates", "pickup", "receipts", "receipts/{orderId}", "operator/profile", "operator/location")) ({
                                 if (route != "orders/{orderId}/edit" || editState?.busy != true) nav.popBackStack()
                             }) else null)
-                        if (!auth) syncStatus?.let { SyncIndicator(it) }
+                        if (!fullScreen) syncStatus?.let { SyncIndicator(it, vm.customer?.id) }
                     }
                 },
-                bottomBar = { if (!auth && !hidesNavigation && !operator && !operatorRoute) WashBottomBar(when (route) {
+                bottomBar = { if (!fullScreen && !hidesNavigation && !operator && !operatorRoute) WashBottomBar(when (route) {
                     "orders/{orderId}", "receipts/{orderId}" ->
                         if (nav.previousBackStackEntry?.destination?.route == "history") "history" else "orders"
                     "receipts" -> "home"
@@ -232,6 +244,7 @@ fun MaxwashApp(vm: MaxwashViewModel = viewModel(),
                 NavHost(nav, startDestination, modifier = Modifier.padding(padding).imePadding()) {
                     composable("login") { LoginScreen(vm, { vm.clearAuthNotice(); nav.navigate("register") }) }
                     composable("register") { RegisterScreen(vm, { vm.clearAuthNotice(); nav.popBackStack() }) }
+                    composable("onboarding") { if (onboarding) OnboardingScreen(vm) }
                     composable("home") { HomeScreen(vm, ::details, ::topNavigate) }
                     composable("operator") {
                         val account = vm.customer?.takeIf { it.role == AccountRole.OPERATOR } ?: return@composable

@@ -61,7 +61,7 @@ class RoomRepository(
             customer = account?.toModel(),
             orders = orders.map { detail ->
                 val order = detail.order
-                LaundryOrder(order.id, detail.service.name, order.weightKg, LocalTimeFormat.display(order.createdAt, true),
+                LaundryOrder(order.id, serviceLabel(detail.service.name), order.weightKg, LocalTimeFormat.display(order.createdAt, true),
                     order.outletId, LaundryStatus.valueOf(order.status), order.total,
                     LocalTimeFormat.display(order.estimatedCollectionAt),
                     detail.history.sortedBy { it.occurredAt }.map { StatusEvent(LaundryStatus.valueOf(it.status), LocalTimeFormat.display(it.occurredAt)) },
@@ -78,12 +78,13 @@ class RoomRepository(
                 }
             }.sortedByDescending { it.createdAt },
             outlets = dao.allOutlets().map { Outlet(it.id, it.name, it.address, it.distanceKm, it.openingHours, it.isActive) },
-            services = dao.services().map { LaundryService(it.id, it.name, it.pricePerKg, it.turnaroundHours) },
+            services = dao.services().map { LaundryService(it.id, serviceLabel(it.name), it.pricePerKg, it.turnaroundHours) },
             fragrances = dao.fragrances().map { it.name },
             promotions = dao.promotions().map { Promotion(it.id, it.title, it.message) },
             selectedOutletId = session?.selectedOutletId.orEmpty(),
             receipts = orders.flatMap { it.receipts }.map { it.toModel() }
-                .sortedWith(compareByDescending<DigitalReceipt> { it.paidAt ?: it.orderedAt }.thenBy { it.number })
+                .sortedWith(compareByDescending<DigitalReceipt> { it.paidAt ?: it.orderedAt }.thenBy { it.number }),
+            needsOnboarding = account?.role == AccountRole.CUSTOMER && dao.metadata(onboardingKey(account.email)) != null
         )
     }
 
@@ -108,6 +109,12 @@ class RoomRepository(
         dao.saveSession(SessionEntity(customerId = account.id, selectedOutletId = account.outletId))
         true
     }
+
+    /** Keyed by email because confirmation can separate registration from the first sign-in. */
+    suspend fun expectOnboarding(email: String) = dao.saveMetadata(MetadataEntity(onboardingKey(email), "1"))
+    suspend fun forgetOnboarding(email: String) = dao.deleteMetadata(onboardingKey(email))
+    suspend fun finishOnboarding() = local.transaction { dao.deleteMetadata(onboardingKey(currentAccount().email)) }
+    private fun onboardingKey(email: String) = "onboarding:" + email.trim().lowercase(Locale.ROOT)
 
     suspend fun updateProfile(profile: Customer) = queuedWrite { account ->
         require(profile.id == account.id) { "Profil tidak sesuai dengan akun aktif." }
@@ -222,11 +229,8 @@ class RoomRepository(
         val orderCode = "MW-${id.replace("-", "").take(12).uppercase(Locale.ROOT)}"
         val sync = SyncMetadata(account.id, now)
         val pickupWindow = draft?.pickupWindow(now)
-        val paymentStatus = when (draft?.payment) {
-            null -> PaymentStatus.UNKNOWN
-            PaymentMethod.AT_OUTLET -> PaymentStatus.UNPAID
-            else -> PaymentStatus.PAID
-        }
+        require(draft == null || draft.payment in PaymentMethod.available) { "Metode pembayaran tidak tersedia." }
+        val paymentStatus = if (draft == null) PaymentStatus.UNKNOWN else PaymentStatus.PAID
         dao.insertOrder(OrderEntity(id, orderCode, service.id, weightKg, now, outletId,
             LaundryStatus.RECEIVED.name, total, now + service.turnaroundHours * 3_600_000L,
             pickupAddress = draft?.address?.trim(), pickupLat = draft?.pickupPoint?.latitude,
@@ -240,8 +244,7 @@ class RoomRepository(
         local.enqueue(SyncEntity.STATUS_HISTORY, historyId)
         if (draft != null && quote != null) {
             val receiptId = UUID.randomUUID().toString()
-            dao.insertReceipt(ReceiptEntity(receiptId, id, "NT-${orderCode.removePrefix("MW-")}", now,
-                now.takeIf { paymentStatus == PaymentStatus.PAID },
+            dao.insertReceipt(ReceiptEntity(receiptId, id, "NT-${orderCode.removePrefix("MW-")}", now, now,
                 outlet.name, outlet.address, account.name, account.phone, account.email,
                 draft.address.trim(),
                 serviceModel.checkoutName, weightKg, service.pricePerKg, draft.fragrance, draft.clothingNotes,
@@ -251,7 +254,7 @@ class RoomRepository(
         }
         val notificationId = UUID.randomUUID().toString()
         val notice = NotificationEntity(notificationId, id, "Pesanan Dicatat",
-            "Pesanan $orderCode dengan layanan ${service.name} tersimpan di perangkat Anda.", now, false,
+            "Pesanan $orderCode dengan layanan ${serviceModel.checkoutName} tersimpan di perangkat Anda.", now, false,
             statusHistoryId = historyId, sync = sync, type = "ORDER_CREATED")
         dao.saveNotifications(listOf(notice))
         local.enqueue(SyncEntity.NOTIFICATION, notificationId)

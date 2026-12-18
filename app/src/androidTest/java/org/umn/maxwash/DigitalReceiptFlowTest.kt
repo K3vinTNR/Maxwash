@@ -45,7 +45,9 @@ class DigitalReceiptFlowTest {
                 latest = repository.createCheckoutOrder(draft.copy(serviceId = "SVC-003", weightInput = "4.8",
                     fragrance = "Ocean Breeze", hypoallergenic = true, promoCode = "NEWCLEAN5K",
                     clothingNotes = "Pisahkan pakaian putih", payment = PaymentMethod.QRIS))
-                pending = repository.createCheckoutOrder(draft.copy(payment = PaymentMethod.AT_OUTLET))
+                pending = repository.createCheckoutOrder(draft)
+                app.database.openHelper.writableDatabase.execSQL(
+                    "UPDATE receipts SET paidAt = NULL, paymentMethod = 'AT_OUTLET' WHERE orderId = ?", arrayOf(pending))
                 manual = repository.createOrder("SVC-001", 2.0, "OUT-001")
                 val dao = app.database.dao()
                 val old = dao.customerWithOrders(repository.readData().customer!!.id)!!.orders.single { it.order.id == older }.order

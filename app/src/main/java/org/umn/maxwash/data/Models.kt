@@ -67,7 +67,8 @@ data class LocalData(
     val fragrances: List<String> = emptyList(),
     val promotions: List<Promotion> = emptyList(),
     val selectedOutletId: String = "",
-    val receipts: List<DigitalReceipt> = emptyList()
+    val receipts: List<DigitalReceipt> = emptyList(),
+    val needsOnboarding: Boolean = false
 )
 
 fun List<LaundryOrder>.filterOrders(filter: OrderFilter, query: String) = filter { order ->

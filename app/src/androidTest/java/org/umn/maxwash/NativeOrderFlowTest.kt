@@ -256,7 +256,6 @@ class NativeOrderFlowTest {
 
         setLocationPermissionFlags("user-set user-fixed")
         compose.onNodeWithTag("pickup_use_location").performScrollTo().performClick()
-        compose.onNodeWithTag("pickup_request_location").performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("pickup_use_location") and hasText("Buka pengaturan izin lokasi"))
                 .fetchSemanticsNodes().isNotEmpty()

@@ -8,9 +8,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.umn.maxwash.data.*
 import org.umn.maxwash.MaxwashApplication
 import org.umn.maxwash.data.auth.RegistrationOutcome
@@ -63,6 +65,7 @@ class MaxwashViewModel(application: Application) : AndroidViewModel(application)
         private set
     val customer get() = data.customer
     val signedIn get() = customer != null
+    val needsOnboarding get() = data.needsOnboarding
     val orders get() = data.orders
     val outlets get() = data.outlets.filter { it.isActive }
     val services get() = data.services
@@ -109,7 +112,14 @@ class MaxwashViewModel(application: Application) : AndroidViewModel(application)
 
     fun register(name: String, phone: String, email: String, password: String, confirmation: String) = authenticate {
         require(FormValidation.registration(name, phone, email, password, confirmation)) { "Periksa kembali data pendaftaran." }
-        val result = accountAuth.register(name, phone, email, password)
+        // Mark first so the first signed-in screen is already onboarding, without a flash of Home.
+        repository.expectOnboarding(email)
+        val result = try {
+            accountAuth.register(name, phone, email, password)
+        } catch (error: Exception) {
+            withContext(NonCancellable) { repository.forgetOnboarding(email) }
+            throw error
+        }
         if (result == RegistrationOutcome.CHECK_EMAIL) AuthUiState(confirmationEmail = email.trim()) else AuthUiState()
     }
 
@@ -141,6 +151,13 @@ class MaxwashViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun updateProfile(profile: Customer) = write { repository.updateProfile(profile) }
+    suspend fun completeOnboarding(address: String, fragrance: String) = write {
+        val current = requireNotNull(customer) { "Silakan masuk terlebih dahulu." }
+        val updated = current.copy(address = address.trim(), fragrance = fragrance)
+        if (updated != current) repository.updateProfile(updated)
+        repository.finishOnboarding()
+    }
+    suspend fun skipOnboarding() = write { repository.finishOnboarding() }
     suspend fun logout(): Boolean = write { accountAuth.logout() }.also {
         if (it) {
             filter = OrderFilter.ALL

@@ -3,6 +3,9 @@ package org.umn.maxwash
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
+import org.umn.maxwash.ui.components.syncNotice
+import org.umn.maxwash.data.sync.SyncStatus
+import org.umn.maxwash.data.sync.SyncStage
 import org.umn.maxwash.data.local.OrderEntity
 import org.umn.maxwash.data.local.SyncMetadata
 import org.umn.maxwash.data.local.SyncOutboxEntity
@@ -16,6 +19,16 @@ class SyncRulesTest {
         "RECEIVED", 14000, 1200, pickupAddress = "Jalan Awal", paymentStatus = "PAID", sync = SyncMetadata("owner", 1000))
     private val edit = SyncOutboxEntity(userId = "owner", entityType = "ORDER", entityId = "order",
         operation = "EDIT_PICKUP", payloadJson = "{}", createdAt = 1100)
+
+    @Test fun indicatorIsQuietOnlineAndConfirmsOnlyChangesMadeOffline() {
+        val online = listOf(SyncStage.PENDING, SyncStage.SYNCING, SyncStage.SYNCED)
+        online.forEach { assertNull(syncNotice(SyncStatus(it, pending = 1), offlineChanges = 0)) }
+        assertEquals("Offline", syncNotice(SyncStatus(SyncStage.OFFLINE), 0)?.label)
+        assertTrue(syncNotice(SyncStatus(SyncStage.OFFLINE, pending = 2), 2)!!.detail!!.startsWith("2 perubahan"))
+        assertEquals(listOf("Online kembali", "Online kembali", "Online · Tersinkron"),
+            online.map { syncNotice(SyncStatus(it), offlineChanges = 1)?.label })
+        assertEquals("Pembaruan gagal", syncNotice(SyncStatus(SyncStage.FAILED, detail = "Ditolak"), 0)?.label)
+    }
 
     @Test fun pullKeepsNewerPendingPickupAndUpdatesServerFields() {
         val cached = order.copy(pickupAddress = "Jalan Baru", sync = order.sync.copy(updatedAt = 1100))

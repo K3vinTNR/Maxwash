@@ -70,7 +70,7 @@ fun DigitalReceiptsScreen(vm: MaxwashViewModel, orderId: String? = null,
     if (orderId != null && selected?.isPaid != true) {
         Column(Modifier.fillMaxSize().testTag("receipt_unavailable"), horizontalAlignment = Alignment.CenterHorizontally) {
             EmptyState("Nota lunas belum tersedia", if (selected != null)
-                "Pesanan ini menggunakan Bayar di Outlet. Nota dapat diterbitkan setelah pembayaran tercatat lunas."
+                "Pembayaran pesanan ini belum tercatat lunas, jadi notanya belum diterbitkan."
                 else "Data pembayaran pesanan ini belum tercatat. Nota lunas tidak diterbitkan tanpa rincian transaksi.")
             TextButton(onAllReceipts, Modifier.testTag("receipt_show_all")) { Text("Lihat Semua Nota Digital") }
         }

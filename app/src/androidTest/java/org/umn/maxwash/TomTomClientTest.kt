@@ -28,6 +28,19 @@ class TomTomClientTest {
         assertEquals(1, requests)
     }
 
+    @Test fun nearbyPointRanksResultsWithoutRestrictingDistantAddresses() {
+        val urls = mutableListOf<String>()
+        val client = TomTomClient("test-key", MapHttpTransport { url, _ ->
+            urls.add(url)
+            response("""{"results":[{"position":{"type":"Point","coordinates":[106.72,-6.24]}}]}""")
+        })
+        assertEquals(MapPoint(-6.24, 106.72), client.geocode("Alun-Alun Kota Tangerang", MapPoint(-6.1779722, 106.6321389)))
+        client.geocode("Senopati")
+        assertTrue(urls[0].contains("&position=106.6321389,-6.1779722"))
+        assertFalse(urls[0].contains("radiusInMeters"))
+        assertFalse(urls[1].contains("position="))
+    }
+
     @Test fun noKeyOrBlankAddressNeverMakesRequests() {
         val deny = MapHttpTransport { _, _ -> error("Unexpected request") }
         assertNull(TomTomClient("", deny).geocode("Senopati"))
@@ -46,9 +59,9 @@ class TomTomClientTest {
 
     @Test fun rejectedKeyAndNetworkErrorsAreRecoverable() = runBlocking {
         val rejected = TomTomClient("test-key", MapHttpTransport { _, _ -> MapHttpResponse(403, "application/json", byteArrayOf()) })
-        assertNull(TomTomAddressLocator(rejected).locate("Senopati"))
+        assertNull(TomTomAddressLocator(rejected).locate("Senopati", null))
         val offline = TomTomClient("test-key", MapHttpTransport { _, _ -> throw IOException("Offline") })
-        assertNull(TomTomAddressLocator(offline).locate("Senopati"))
+        assertNull(TomTomAddressLocator(offline).locate("Senopati", null))
     }
 
     @Test fun routeUsesRoadDistanceAndOrderedGeometry() {

@@ -6,7 +6,11 @@ import kotlin.math.roundToInt
 
 enum class CollectionMethod(val label: String) { PICKUP("Jemput ke Lokasi"), DROP_OFF("Antar Mandiri") }
 enum class PaymentMethod(val label: String) {
-    QRIS("QRIS Universal"), VIRTUAL_ACCOUNT("Transfer Virtual Account"), AT_OUTLET("Bayar di Outlet")
+    QRIS("QRIS Universal"), VIRTUAL_ACCOUNT("Transfer Virtual Account"),
+    /** No longer offered. Kept so receipts from earlier orders can still be read. */
+    AT_OUTLET("Bayar di Outlet");
+
+    companion object { val available = listOf(QRIS, VIRTUAL_ACCOUNT) }
 }
 
 /** Checkout choices; an order is saved only after the prototype payment is submitted. */
@@ -67,10 +71,13 @@ data class CheckoutQuote(val subtotal: Int, val detergent: Int, val discount: In
     val total get() = subtotal + detergent - discount
 }
 
-val LaundryService.checkoutName: String get() = when (id) {
-    "SVC-002" -> "Cuci Komplit Reguler"
-    "SVC-003" -> "Cuci Kilat Express"
-    "SVC-001" -> "Cuci Kering Lipat"
-    "SVC-004" -> "Setrika Uap Premium"
+/** Customer-facing name. Only the original English catalog names are translated, so later renames still show. */
+internal fun serviceLabel(name: String): String = when (name) {
+    "Wash & Fold" -> "Cuci Kering Lipat"
+    "Wash & Iron" -> "Cuci Komplit Reguler"
+    "Express Laundry" -> "Cuci Kilat Express"
+    "Iron Only" -> "Setrika Uap Premium"
     else -> name
 }
+
+val LaundryService.checkoutName: String get() = serviceLabel(name)

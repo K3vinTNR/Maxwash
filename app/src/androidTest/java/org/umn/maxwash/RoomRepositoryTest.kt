@@ -468,10 +468,10 @@ class RoomRepositoryTest {
         val draft = CheckoutDraft(address = "Jl. Pengujian No. 42", outletId = "OUT-002", serviceId = "SVC-003",
             weightInput = "4.8", fragrance = "Ocean Breeze", hypoallergenic = true, promoCode = "NEWCLEAN5K",
             pickupPoint = point, addressNotes = "Pagar biru")
-        val ids = PaymentMethod.entries.map { repository.createCheckoutOrder(draft.copy(payment = it)) }
+        val ids = PaymentMethod.available.map { repository.createCheckoutOrder(draft.copy(payment = it)) }
         val saved = repository.readData()
-        assertEquals(3, saved.orders.size)
-        assertEquals(3, saved.notifications.size)
+        assertEquals(2, saved.orders.size)
+        assertEquals(2, saved.notifications.size)
         saved.orders.forEach { order ->
             assertTrue(order.id in ids)
             assertEquals(73800, order.total)
@@ -489,15 +489,15 @@ class RoomRepositoryTest {
         val dao = database.dao()
         val owner = saved.customer!!.id
         val outbox = dao.pendingChanges(owner).drop(1)
-        assertEquals(12, outbox.size)
-        assertEquals(List(3) { listOf("ORDER", "STATUS_HISTORY", "RECEIPT", "NOTIFICATION") }.flatten(), outbox.map { it.entityType })
+        assertEquals(8, outbox.size)
+        assertEquals(List(2) { listOf("ORDER", "STATUS_HISTORY", "RECEIPT", "NOTIFICATION") }.flatten(), outbox.map { it.entityType })
         outbox.forEach { entry ->
             val payload = org.json.JSONObject(entry.payloadJson)
             assertEquals(owner, payload.getString("userId"))
             assertEquals(entry.entityId, payload.getString("id"))
             assertEquals(entry.entityId, UUID.fromString(entry.entityId).toString())
         }
-        assertEquals(listOf("PAID", "PAID", "UNPAID"), outbox.filter { it.entityType == "ORDER" }
+        assertEquals(listOf("PAID", "PAID"), outbox.filter { it.entityType == "ORDER" }
             .map { org.json.JSONObject(it.payloadJson).getString("paymentStatus") })
         reopen()
         assertEquals(saved, repository.readData())
@@ -520,6 +520,25 @@ class RoomRepositoryTest {
         expectInvalid { repository.createCheckoutOrder(draft) }
         listOf("orders", "order_status_history", "notifications").forEach { assertEquals(0, rowCount(it)) }
         assertEquals(1, rowCount("sync_outbox"))
+    }
+
+    @Test fun onboardingFollowsTheNewAccountAcrossSignInAndEndsOnce() = runBlocking {
+        registerBudi()
+        assertFalse(repository.readData().needsOnboarding)
+        repository.logout()
+        // Email confirmation: the marker is saved before any account is signed in.
+        repository.expectOnboarding(" SARI@example.com ")
+        assertFalse(repository.readData().needsOnboarding)
+        repository.register("Sari Utami", "081234567892", "sari@example.com", "SariPass123", "SariPass123")
+        assertTrue(repository.readData().needsOnboarding)
+        repository.logout()
+        assertTrue(repository.login("budi@example.com", "BudiPass123"))
+        assertFalse(repository.readData().needsOnboarding)
+        repository.logout()
+        assertTrue(repository.login("sari@example.com", "SariPass123"))
+        assertTrue(repository.readData().needsOnboarding)
+        repository.finishOnboarding()
+        assertFalse(repository.readData().needsOnboarding)
     }
 
     @Test fun databaseChangesEmitNewCatalogAndOrderDataToObservers() = runBlocking {

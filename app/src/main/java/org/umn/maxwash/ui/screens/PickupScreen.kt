@@ -38,7 +38,6 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val permission = rememberFeaturePermission(PermissionFeature.LOCATION, onGranted = onLocate)
-    var explainLocation by rememberSaveable { mutableStateOf(false) }
     var editingAddress by rememberSaveable { mutableStateOf(false) }
     var editingSchedule by rememberSaveable { mutableStateOf(false) }
     var outletMenu by remember { mutableStateOf(false) }
@@ -84,13 +83,7 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
                 }
                 Text(draft.address.ifBlank { "Tambahkan alamat penjemputan" }, style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.testTag("pickup_address"))
-                OutlinedButton(onClick = {
-                    when (permission.access) {
-                        PermissionAccess.GRANTED -> permission.request()
-                        PermissionAccess.SETTINGS -> permission.openSettings()
-                        else -> explainLocation = true
-                    }
-                }, modifier = Modifier.fillMaxWidth().testTag("pickup_use_location"), enabled = !locationState.loading) {
+                OutlinedButton(onClick = permission.request, modifier = Modifier.fillMaxWidth().testTag("pickup_use_location"), enabled = !locationState.loading) {
                     if (locationState.loading) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
@@ -158,12 +151,6 @@ fun PickupScreen(draft: CheckoutDraft, outlets: List<Outlet>, onChange: (Checkou
             CheckoutAction("Konfirmasi Lokasi Penjemputan  →",
                 onContinue, "pickup_continue", Modifier.fillMaxWidth(), draft.address.isNotBlank() && outlet != null)
         }
-    }
-    if (explainLocation) WashSheet("Gunakan lokasi saat ini", Icons.Outlined.MyLocation, { explainLocation = false }) {
-        Text("MAXWASH mengambil lokasi sekali untuk menentukan titik jemput. TomTom menggunakan titik ini untuk mencari alamat dan menghitung rute ke outlet. Kamu bisa memeriksanya sebelum menyimpan.")
-        CheckoutAction("Lanjutkan", { explainLocation = false; permission.request() }, "pickup_request_location",
-            Modifier.fillMaxWidth(), icon = Icons.Outlined.MyLocation)
-        SheetBack({ explainLocation = false; editingAddress = true }, label = "Isi manual")
     }
     if (editingAddress || deviceLocation != null) key(deviceLocation) {
         fun closeAddress() { editingAddress = false; onClearLocation() }

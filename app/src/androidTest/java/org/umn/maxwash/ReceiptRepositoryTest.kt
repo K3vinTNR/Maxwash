@@ -67,11 +67,17 @@ class ReceiptRepositoryTest {
     @Test fun onlyPaidCheckoutsHavePaidReceiptsAndManualRecordsDoNotInventPayment() = runBlocking {
         val qris = repository.createCheckoutOrder(draft())
         val bank = repository.createCheckoutOrder(draft().copy(payment = PaymentMethod.VIRTUAL_ACCOUNT))
-        val cash = repository.createCheckoutOrder(draft().copy(payment = PaymentMethod.AT_OUTLET))
+        try { repository.createCheckoutOrder(draft().copy(payment = PaymentMethod.AT_OUTLET)); fail("Expected unavailable payment") }
+        catch (_: IllegalArgumentException) { }
+        // Orders saved before pay-at-outlet was removed must stay readable and unpaid.
+        val cash = repository.createCheckoutOrder(draft())
+        database.openHelper.writableDatabase.execSQL(
+            "UPDATE receipts SET paidAt = NULL, paymentMethod = 'AT_OUTLET' WHERE orderId = ?", arrayOf(cash))
         val manual = repository.createOrder("SVC-001", 2.0, "OUT-001")
         val receipts = repository.readData().receipts
         assertEquals(setOf(qris, bank), receipts.filter { it.isPaid }.map { it.orderId }.toSet())
         assertNull(receipts.single { it.orderId == cash }.paidAt)
+        assertEquals("Bayar di Outlet", receipts.single { it.orderId == cash }.paymentLabel)
         assertFalse(receipts.any { it.orderId == manual })
         assertEquals(3, receipts.map { it.number }.distinct().size)
     }

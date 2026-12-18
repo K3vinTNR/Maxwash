@@ -75,9 +75,9 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("METODE PEMBAYARAN", style = MaterialTheme.typography.titleSmall)
-                Text("Tersedia 3 Opsi", style = MaterialTheme.typography.labelSmall, color = WashTeal)
+                Text("Tersedia ${PaymentMethod.available.size} Opsi", style = MaterialTheme.typography.labelSmall, color = WashTeal)
             }
-            PaymentMethod.entries.forEach { method ->
+            PaymentMethod.available.forEach { method ->
                 val selected = method == draft.payment
                 Card(Modifier.fillMaxWidth().selectable(selected, enabled = !submitting, onClick = { onChange(draft.copy(payment = method)) }, role = Role.RadioButton)
                     .testTag("payment_method_${method.name}"), shape = RoundedCornerShape(14.dp),
@@ -86,14 +86,9 @@ fun ConfirmPaymentScreen(draft: CheckoutDraft, service: LaundryService?, outlet:
                         RadioButton(selected, { onChange(draft.copy(payment = method)) }, Modifier.size(20.dp), enabled = !submitting)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(method.label, style = MaterialTheme.typography.titleSmall)
-                            Text(when (method) {
-                                PaymentMethod.QRIS, PaymentMethod.VIRTUAL_ACCOUNT -> "Pembayaran dicatat lunas dalam simulasi."
-                                PaymentMethod.AT_OUTLET -> "Pesanan dicatat dengan status belum lunas."
-                            }, style = MaterialTheme.typography.bodySmall, color = WashMuted)
+                            Text("Pembayaran dicatat lunas dalam simulasi.", style = MaterialTheme.typography.bodySmall, color = WashMuted)
                         }
-                        Icon(when (method) { PaymentMethod.QRIS -> Icons.Outlined.QrCodeScanner
-                            PaymentMethod.VIRTUAL_ACCOUNT -> Icons.Outlined.AccountBalance
-                            PaymentMethod.AT_OUTLET -> Icons.Outlined.PointOfSale }, null, Modifier.size(20.dp), tint = if (selected) WashTeal else WashMuted)
+                        Icon(if (method == PaymentMethod.QRIS) Icons.Outlined.QrCodeScanner else Icons.Outlined.AccountBalance, null, Modifier.size(20.dp), tint = if (selected) WashTeal else WashMuted)
                     }
                 }
             }

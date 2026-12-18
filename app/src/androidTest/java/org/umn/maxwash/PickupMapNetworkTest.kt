@@ -82,7 +82,7 @@ class PickupMapNetworkTest {
         app.mapClient = app.installedMapClient
         org.junit.Assert.assertTrue("Installed APK has no TomTom key", app.mapClient.isConfigured)
         val realLocator = TomTomAddressLocator(app.mapClient)
-        app.mapLookup = realLocator::locate
+        app.mapLookup = { realLocator.locate(it, MapPoint(-6.1779722, 106.6321389)) }
         show {
             MaxwashTheme {
                 Surface(Modifier.safeDrawingPadding(), color = WashBackground) {

@@ -36,10 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import org.umn.maxwash.MaxwashApplication
+import org.umn.maxwash.data.FAR_PICKUP_KM
 import org.umn.maxwash.data.MAP_DOCUMENT_URL
 import org.umn.maxwash.data.RoadRoute
 import org.umn.maxwash.data.Outlet
 import org.umn.maxwash.data.fixedMapPoint
+import org.umn.maxwash.data.sukamulyaPoint
 import org.umn.maxwash.data.MapPoint
 import org.umn.maxwash.data.TomTomClient
 import java.io.ByteArrayInputStream
@@ -52,11 +54,13 @@ private enum class MapLoad { LOADING, READY, PARTIAL, FAILED, UNAUTHORIZED, LIMI
 private data class Lookup(val point: MapPoint? = null, val loading: Boolean = false)
 
 @Composable
-private fun resolvePoint(address: String, saved: MapPoint?, enabled: Boolean, retry: Int): Lookup {
+private fun resolvePoint(address: String, saved: MapPoint?, enabled: Boolean, retry: Int,
+    near: MapPoint? = null, waiting: Boolean = false): Lookup {
     val locator = (LocalContext.current.applicationContext as MaxwashApplication).addressLocator
     if (saved != null || !enabled || address.isBlank()) return Lookup(saved)
+    if (waiting) return Lookup(loading = true)
     var result by remember(address, retry) { mutableStateOf(Lookup(loading = true)) }
-    LaunchedEffect(address, retry) { result = Lookup(locator.locate(address.trim())) }
+    LaunchedEffect(address, retry) { result = Lookup(locator.locate(address.trim(), near)) }
     return result
 }
 
@@ -68,10 +72,12 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
     val tomTom = (context.applicationContext as MaxwashApplication).tomTomClient
     val configured = tomTom.isConfigured
     var retry by remember { mutableIntStateOf(0) }
-    val pickup = resolvePoint(address, savedPoint, configured, retry)
     val outletAddress = outlet?.address.orEmpty()
     val fixedPoint = outlet?.fixedMapPoint
     val outletLookup = resolvePoint(outletAddress, fixedPoint, configured, retry)
+    // Street names repeat across Indonesia, so look near the outlet first.
+    val pickup = resolvePoint(address, savedPoint, configured, retry,
+        near = outletLookup.point ?: sukamulyaPoint, waiting = outletLookup.loading)
     val start = pickup.point
     val end = outletLookup.point
     val hasDestination = end != null || outletAddress.isNotBlank()
@@ -93,6 +99,7 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
     val road = route
     val loading = pickup.loading || outletLookup.loading || routing
     var pageLoad by remember(retry) { mutableStateOf(MapLoad.LOADING) }
+    val farPickup = start != null && end != null && start.kilometersTo(end) > FAR_PICKUP_KM
     val status = when {
         !configured -> "Petunjuk arah tetap bisa dibuka di Google Maps."
         address.isBlank() && start == null -> "Isi alamat atau gunakan lokasi Anda untuk melihat rute."
@@ -100,6 +107,7 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
         loading -> "Mencari rute ke outlet…"
         start == null -> "Titik jemput belum ditemukan. Periksa alamat atau gunakan lokasi Anda."
         end == null -> "Lokasi outlet belum ditemukan."
+        farPickup -> "Titik jemput sangat jauh dari outlet. Periksa kembali alamat, tambahkan kelurahan dan kota, atau gunakan lokasi Anda."
         start == end -> "Titik jemput dan outlet berada di titik peta yang sama."
         road == null -> "Rute jalan belum tersedia. Coba lagi atau buka Google Maps."
         else -> "Perkiraan jarak berkendara. Periksa kedua titik di peta."
@@ -148,7 +156,8 @@ fun PickupMap(address: String, outlet: Outlet?, feedback: (String) -> Unit,
         }
         if (pageLoad == MapLoad.PARTIAL) Text("Sebagian peta belum termuat. Ketuk Coba Lagi untuk memuat ulang.",
             style = MaterialTheme.typography.bodySmall, color = WashMuted)
-        Text(status, Modifier.testTag("pickup_map_status"), style = MaterialTheme.typography.bodySmall, color = WashMuted)
+        Text(status, Modifier.testTag("pickup_map_status"), style = MaterialTheme.typography.bodySmall,
+            color = if (farPickup && !loading) WashError else WashMuted)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (configured && ((pageLoad != MapLoad.LOADING && pageLoad != MapLoad.READY) ||
                     (!loading && road == null && address.isNotBlank() && hasDestination))) {
